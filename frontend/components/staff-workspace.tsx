@@ -2259,7 +2259,7 @@ function PolicyOverviewPage({
                     >
                       <span className="min-w-0">
                         <span className="block text-[11px] text-muted-foreground">
-                          {n.event_date} · {translateShockType(n.shock_type, lang)} ·{" "}
+                          {n.event_date} · {translateShockType(n.shock_type, lang)}
                           {n.shock_type !== "policy_relief" && (
                             <>
                               {" · "}

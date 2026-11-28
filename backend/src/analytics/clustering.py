@@ -416,6 +416,208 @@ def benchmark_clustering_models(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[st
     return bench_df, winner_dict, win_labels, win_x_scaled
 
 
+def describe_cluster_profile(
+    sub: pd.DataFrame,
+    overall: pd.DataFrame,
+    cluster_id: int,
+    used_labels_en: set[str],
+    *,
+    label_rules: dict[str, Any] | None = None,
+    label_thresholds: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Derive data-driven bilingual cluster name and area policy from observed centroid vs regional pool."""
+    cluster_policy = get_clustering_policy()
+    rules = label_rules if label_rules is not None else cluster_policy.get("cluster_label_thresholds", {})
+    thresholds = label_thresholds if label_thresholds is not None else cluster_policy.get("debt_haze_label_thresholds", {})
+
+    def _mean(frame: pd.DataFrame, col: str) -> float | None:
+        if col not in frame.columns:
+            return None
+        vals = pd.to_numeric(frame[col], errors="coerce").dropna()
+        return float(vals.mean()) if not vals.empty else None
+
+    def _zscore(col: str, invert: bool = False) -> float:
+        c_val = _mean(sub, col)
+        if c_val is None or col not in overall.columns:
+            return 0.0
+        all_vals = pd.to_numeric(overall[col], errors="coerce").dropna()
+        if len(all_vals) < 2:
+            return 0.0
+        std_v = float(all_vals.std(ddof=0))
+        if std_v < 1e-9:
+            return 0.0
+        z = (c_val - float(all_vals.mean())) / std_v
+        return -z if invert else z
+
+    occ = _mean(sub, "avg_occupancy_rate")
+    vol = _mean(sub, "occupancy_volatility")
+    foreign = _mean(sub, "foreign_visitor_share")
+    if foreign is None and "log_foreign_visitor_share" in sub.columns:
+        log_f = _mean(sub, "log_foreign_visitor_share")
+        foreign = float(np.expm1(log_f)) if log_f is not None else None
+    pm25 = _mean(sub, "annual_pm25_days_over_37_5")
+    rain = _mean(sub, "max_monthly_rainfall_mm")
+    debt_all = _mean(sub, "debt_to_annual_income_all")
+    debt_sme = _mean(sub, "debt_to_annual_income_sme")
+    exp_sme = _mean(sub, "expense_to_income_pct_sme")
+    margin_sme = (100.0 - exp_sme) if exp_sme is not None else None
+    news_score = _mean(sub, "recent_news_shock_score")
+
+    # Compute standardized relative dominance of each empirical dimension against all 17 provinces
+    trait_scores: list[tuple[float, str, str, str]] = [
+        (_zscore("foreign_visitor_share") + 0.5 * _zscore("avg_occupancy_rate"), "foreign_hub", "ศูนย์กลางท่องเที่ยวต่างชาติ", "International Tourism"),
+        (_zscore("occupancy_volatility"), "seasonality", "ผันผวนตามฤดูกาลสูง", "High Seasonality"),
+        (_zscore("debt_to_annual_income_all"), "hh_debt", "หนี้ครัวเรือนสูง", "High Household Debt"),
+        (_zscore("debt_to_annual_income_sme"), "sme_debt", "หนี้ธุรกิจ SME สูง", "High SME Debt"),
+        (_zscore("expense_to_income_pct_sme"), "thin_margin", "กระแสเงินสดธุรกิจตึงตัว", "Thin SME Cash Margin"),
+        (_zscore("annual_pm25_days_over_37_5"), "chronic_haze", "เผชิญฝุ่นควันเรื้อรัง", "Chronic Haze"),
+        (_zscore("max_monthly_rainfall_mm"), "flood_rain", "เสี่ยงฝนตกหนักและน้ำหลาก", "Heavy Rainfall Risk"),
+        (_zscore("recent_news_shock_score"), "active_news", "มีสัญญาณภัยพิบัติและข่าววิกฤต", "Active Hazard News"),
+    ]
+    trait_scores.sort(key=lambda item: item[0], reverse=True)
+    dominant_traits = [t for t in trait_scores if t[0] >= 0.35][:2]
+
+    occ_str = f"{occ:.0f}%" if occ is not None else "N/A"
+    margin_str = f"{margin_sme:.0f}%" if margin_sme is not None else "N/A"
+    debt_str = f"{debt_all:.2f}x" if debt_all is not None else "N/A"
+    debt_str_th = f"{debt_all:.2f} เท่า" if debt_all is not None else "ไม่ระบุ"
+
+    # Match canonical empirical archetypes based strictly on observed centroid metrics (never fixed by cluster index)
+    if (
+        foreign is not None
+        and occ is not None
+        and foreign >= float(rules.get("international_tourism_foreign_share_pct", 10.0))
+        and occ >= float(rules.get("international_tourism_occupancy_pct", 58.0))
+        and "International Tourism Hub" not in used_labels_en
+    ):
+        label_en = "International Tourism Hub"
+        label_th = "ศูนย์กลางท่องเที่ยวหลักและตลาดต่างชาติ"
+        policy_en = (
+            "Deploy rapid working capital liquidity bridges during March to April severe haze "
+            "and flash flood peaks, paired with short term principal grace periods for hotels and service operators."
+        )
+        policy_th = (
+            "เตรียมวงเงินเสริมสภาพคล่องระยะสั้นรับช่วงฝุ่นควันรุนแรงเดือนมีนาคมถึงเมษายนและน้ำท่วมฉับพลัน "
+            "ควบคู่กับการปรับตารางผ่อนชำระตามฤดูกาลสำหรับธุรกิจโรงแรมและบริการ"
+        )
+    elif (
+        debt_all is not None
+        and pm25 is not None
+        and debt_all >= float(thresholds.get("debt_to_annual_income", 0.70))
+        and pm25 >= float(thresholds.get("annual_pm25_days_over_37_5", 30.0))
+        and "High Debt Chronic Haze Belt" not in used_labels_en
+    ):
+        label_en = "High Debt Chronic Haze Belt"
+        label_th = "กลุ่มภาระหนี้สูงและเผชิญฝุ่นควันเรื้อรัง"
+        policy_en = (
+            "Prioritize structural debt restructuring, interest rate reduction, and responsible lending clinics "
+            "for leveraged households and SMEs facing prolonged orange level PM2.5 exposure."
+        )
+        policy_th = (
+            "เน้นการปรับโครงสร้างหนี้เชิงป้องกันตามเกณฑ์การให้สินเชื่ออย่างรับผิดชอบและเป็นธรรม "
+            "ควบคู่กับคลินิกแก้หนี้และสินเชื่อค้ำประกันสำหรับครัวเรือนและผู้ประกอบการในพื้นที่ฝุ่นเรื้อรัง"
+        )
+    elif (
+        ((margin_sme is not None and margin_sme <= 16.0) or (debt_sme is not None and debt_sme >= 0.85))
+        and "High SME Cashflow Tightness" not in used_labels_en
+    ):
+        label_en = "High SME Cashflow Tightness"
+        label_th = f"กลุ่มกระแสเงินสดธุรกิจตึงตัวสูง (เงินเหลือเฉลี่ย {margin_str})"
+        policy_en = (
+            "Prioritize proactive debt restructuring under Responsible Lending and cash-flow-aligned installments "
+            "for thin-margin SMEs."
+        )
+        policy_th = (
+            "เร่งทบทวนโครงสร้างหนี้และลดภาระค่างวดให้สอดคล้องกับกระแสเงินสดคงเหลือของธุรกิจ "
+            "ควบคู่กับการกันเงินสำรองรับความผันผวนของต้นทุน"
+        )
+    elif (
+        news_score is not None
+        and news_score >= 25.0
+        and "Active Environmental Hazard Exposure" not in used_labels_en
+    ):
+        label_en = "Active Environmental Hazard Exposure"
+        label_th = f"กลุ่มเผชิญแรงกดดันจากภัยพิบัติและมลพิษล่าสุด (เข้าพักเฉลี่ย {occ_str})"
+        policy_en = (
+            "Deploy temporary principal deferral and recovery liquidity options for service operators "
+            "affected by active flooding, haze, or water pollution alerts."
+        )
+        policy_th = (
+            "เตรียมทางเลือกพักชำระเงินต้นชั่วคราวและวงเงินฟื้นฟูสำหรับผู้ประกอบการที่ได้รับผลกระทบ "
+            "จากอุทกภัย ฝุ่นควัน หรือมลพิษทางน้ำในพื้นที่"
+        )
+    elif (
+        vol is not None
+        and vol >= float(rules.get("seasonal_occupancy_volatility_pp", 7.5))
+        and "Secondary Domestic Tourism Corridor" not in used_labels_en
+    ):
+        label_en = "Secondary Domestic Tourism Corridor"
+        label_th = "เส้นทางท่องเที่ยวรองและอ่อนไหวต่อฤดูกาล"
+        policy_en = (
+            "Provide seasonal cash flow smoothing facilities and standby post flood SME rehabilitation credit "
+            "for domestic tourism operators facing winter to summer occupancy swings and localized runoff."
+        )
+        policy_th = (
+            "เสริมสภาพคล่องหมุนเวียนรับช่วงนอกฤดูท่องเที่ยวในประเทศ "
+            "พร้อมปรับตารางผ่อนชำระให้สอดคล้องกับรอบรายได้และเฝ้าระวังน้ำป่าไหลหลากเฉพาะจุด"
+        )
+    elif (
+        debt_all is not None
+        and debt_all >= float(rules.get("elevated_household_debt_ratio", 0.58))
+        and "Elevated Debt Domestic Basin" not in used_labels_en
+    ):
+        label_en = "Elevated Debt Domestic Basin"
+        label_th = "กลุ่มพึ่งพาตลาดในประเทศและภาระหนี้ค่อนข้างสูง"
+        policy_en = (
+            "Target preventive household debt consolidation and SME liquidity cushions to protect thin cash margins "
+            "against inflation, energy cost spikes, and chronic orange level haze."
+        )
+        policy_th = (
+            "บริหารภาระหนี้ครัวเรือนเชิงป้องกันก่อนเป็นหนี้เสีย ควบคู่กับการสำรองสภาพคล่อง "
+            "เพื่อรองรับแรงกดดันด้านค่าครองชีพ ราคาพลังงาน และฝุ่นควันตามฤดูกาล"
+        )
+    elif dominant_traits:
+        # Fully data-driven dynamic label from the cluster's top observed Z-score traits (e.g. for k=5 or custom subsets)
+        top_th = "และ".join(t[2] for t in dominant_traits)
+        top_en = " & ".join(t[3] for t in dominant_traits)
+        candidate_en = f"{top_en} Profile"
+        if candidate_en in used_labels_en:
+            candidate_en = f"{top_en} Profile ({occ_str} Occ, {debt_str} Debt)"
+        label_en = candidate_en
+        label_th = f"กลุ่มลักษณะเด่นด้าน{top_th} (เข้าพัก {occ_str} · หนี้ {debt_str_th})"
+        policy_en = (
+            f"Tailor monitoring and liquidity preparation around {top_en.lower()} signals "
+            f"(cluster mean occupancy {occ_str}, household debt {debt_str})."
+        )
+        policy_th = (
+            f"ออกแบบการเฝ้าระวังและวางแผนเงินสำรองให้ตรงกับปัจจัยเด่นด้าน{top_th} "
+            f"(ค่าเฉลี่ยกลุ่ม: อัตราเข้าพัก {occ_str} ภาระหนี้ครัวเรือน {debt_str_th})"
+        )
+    else:
+        candidate_en = "Resilient Domestic Buffer"
+        if candidate_en in used_labels_en:
+            candidate_en = f"Moderate Exposure Domestic Basin ({occ_str} Occ)"
+        label_en = candidate_en
+        label_th = f"กลุ่มฐานะการเงินค่อนข้างคล่องตัวและผันผวนต่ำ (เงินเหลือเฉลี่ย {margin_str})"
+        policy_en = (
+            "Maintain baseline hazard monitoring, 3-month fixed-cost cash buffers, and prudent working capital "
+            "management during peak haze and monsoon windows."
+        )
+        policy_th = (
+            "รักษาวินัยเงินสดสำรองให้ครอบคลุมรายจ่ายคงที่ไม่ต่ำกว่า 3 เดือน "
+            "และติดตามแรงกดดันด้านสภาพอากาศและต้นทุนพลังงานอย่างต่อเนื่อง"
+        )
+
+    return {
+        "label_en": label_en,
+        "label_th": label_th,
+        "policy_en": policy_en,
+        "policy_th": policy_th,
+        "dominant_traits_th": [t[2] for t in dominant_traits],
+        "dominant_traits_en": [t[3] for t in dominant_traits],
+    }
+
+
 def assign_domain_labels_and_policies(df: pd.DataFrame, labels: np.ndarray) -> pd.DataFrame:
     """Assign clean policy labels and tailored relief prescriptions from empirical cluster centroids."""
     cluster_policy = get_clustering_policy()
@@ -428,14 +630,6 @@ def assign_domain_labels_and_policies(df: pd.DataFrame, labels: np.ndarray) -> p
     # Summarize centroids in interpretable physical and financial units
     cent = out.groupby("raw_cluster", as_index=False).agg(
         n_prov=("province_code", "count"),
-        occ=("avg_occupancy_rate", "mean"),
-        vol=("occupancy_volatility", "mean"),
-        foreign=("foreign_visitor_share", "mean"),
-        pm25=("annual_pm25_days_over_37_5", "mean"),
-        rain=("max_monthly_rainfall_mm", "mean"),
-        debt_all=("debt_to_annual_income_all", "mean"),
-        debt_sme=("debt_to_annual_income_sme", "mean"),
-        exp_all=("expense_to_income_pct_all", "mean"),
         shock_int=("shock_intensity", "mean"),
         exp_sc=("exposure_score", "mean"),
     )
@@ -457,44 +651,17 @@ def assign_domain_labels_and_policies(df: pd.DataFrame, labels: np.ndarray) -> p
 
     for _, r in cent.iterrows():
         cid = int(r["cluster_id"])
-        if (
-            r["foreign"] >= float(label_rules.get("international_tourism_foreign_share_pct", 10.0))
-            and r["occ"] >= float(label_rules.get("international_tourism_occupancy_pct", 58.0))
-            and "International Tourism Hub" not in used_labels
-        ):
-            lbl = "International Tourism Hub"
-            pol = (
-                "Deploy rapid working capital liquidity bridges during March to April severe haze "
-                "and flash flood peaks, paired with short term principal grace periods for hotels and service operators."
-            )
-        elif (
-            r["debt_all"] >= float(label_thresholds.get("debt_to_annual_income", 0.70))
-            and r["pm25"] >= float(label_thresholds.get("annual_pm25_days_over_37_5", 30.0))
-            and "High Debt Chronic Haze Belt" not in used_labels
-        ):
-            lbl = "High Debt Chronic Haze Belt"
-            pol = (
-                "Prioritize structural debt restructuring, interest rate reduction, and responsible lending clinics "
-                "for leveraged households and SMEs facing prolonged orange level PM2.5 exposure."
-            )
-        elif r["vol"] >= float(label_rules.get("seasonal_occupancy_volatility_pp", 7.5)) and "Secondary Domestic Tourism Corridor" not in used_labels:
-            lbl = "Secondary Domestic Tourism Corridor"
-            pol = (
-                "Provide seasonal cash flow smoothing facilities and standby post flood SME rehabilitation credit "
-                "for domestic tourism operators facing winter to summer occupancy swings and localized runoff."
-            )
-        elif r["debt_all"] >= float(label_rules.get("elevated_household_debt_ratio", 0.58)) and "Elevated Debt Domestic Basin" not in used_labels:
-            lbl = "Elevated Debt Domestic Basin"
-            pol = (
-                "Target preventive household debt consolidation and SME liquidity cushions to protect thin cash margins "
-                "against inflation, energy cost spikes, and chronic orange level haze."
-            )
-        else:
-            lbl = f"Moderate Exposure Domestic Basin {cid}"
-            pol = (
-                "Maintain baseline hazard monitoring, financial literacy outreach, and standby micro liquidity lines "
-                "for domestic service businesses during peak haze and monsoon windows."
-            )
+        sub = out[out["cluster_id"] == cid]
+        profile = describe_cluster_profile(
+            sub,
+            out,
+            cid,
+            used_labels,
+            label_rules=label_rules,
+            label_thresholds=label_thresholds,
+        )
+        lbl = profile["label_en"]
+        pol = profile["policy_en"]
         used_labels.add(lbl)
         label_map[cid] = lbl
         policy_map[cid] = pol

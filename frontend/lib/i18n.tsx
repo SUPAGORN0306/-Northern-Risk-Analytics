@@ -140,12 +140,15 @@ export function joinNaturalList(items: string[], lang: Lang): string {
 export function translateClusterLabel(label: string, lang: Lang): string {
   if (lang === "en") return label
   const map: Record<string, string> = {
-    "International Tourism Hub": "ศูนย์กลางท่องเที่ยวหลักภาคเหนือ (ตลาดต่างชาติ)",
-    "High Debt Chronic Haze Belt": "กลุ่มจังหวัดภาคเหนือที่มีภาระหนี้สูงและเผชิญฝุ่นควันเรื้อรัง",
-    "Secondary Domestic Tourism Corridor": "เส้นทางท่องเที่ยวรองภาคเหนือ (ตลาดในประเทศ)",
-    "Elevated Debt Domestic Basin": "กลุ่มจังหวัดลุ่มน้ำภาคเหนือที่มีหนี้ค่อนข้างสูงและพึ่งพาตลาดในประเทศ",
+    "International Tourism Hub": "ศูนย์กลางท่องเที่ยวหลักและตลาดต่างชาติ",
+    "High Debt Chronic Haze Belt": "กลุ่มภาระหนี้สูงและเผชิญฝุ่นควันเรื้อรัง",
+    "High SME Cashflow Tightness": "กลุ่มกระแสเงินสดธุรกิจตึงตัวสูง",
+    "Active Environmental Hazard Exposure": "กลุ่มเผชิญแรงกดดันจากภัยพิบัติและมลพิษล่าสุด",
+    "Secondary Domestic Tourism Corridor": "เส้นทางท่องเที่ยวรองและอ่อนไหวต่อฤดูกาล",
+    "Elevated Debt Domestic Basin": "กลุ่มพึ่งพาตลาดในประเทศและภาระหนี้ค่อนข้างสูง",
+    "Resilient Domestic Buffer": "กลุ่มฐานะการเงินค่อนข้างคล่องตัวและผันผวนต่ำ",
   }
-  // Return the actual label when a custom cluster name (e.g. k=3 or k=5) is not in the static map
+  // Return the actual data-driven label when a custom cluster name (e.g. k=3 or k=5) is not in the map
   return map[label] ?? label
 }
 

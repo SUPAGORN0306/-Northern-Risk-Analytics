@@ -541,6 +541,20 @@ def get_risk_outlook(
     for ar in recent_alert_rows:
         alerts_by_prov.setdefault(str(ar["province_code"]), []).append(dict(ar))
 
+    # Attach empirical 3-month Monte Carlo downside benchmarks so public Stress Test & Map stay synced with Staff Lab
+    mc_by_prov: dict[str, dict[str, Any]] = {}
+    try:
+        mc_summary = run_empirical_monte_carlo(
+            horizon_months=3,
+            cost_shock_pct=5.0,
+            include_news_regime=True,
+            n_simulations=1500,
+        )
+        for mp in mc_summary.get("provinces", []):
+            mc_by_prov[str(mp["province_code"])] = mp
+    except Exception:
+        mc_by_prov = {}
+
     provinces_out: list[dict[str, Any]] = []
     occ_list: list[float] = []
     rev_sum = 0.0
@@ -576,6 +590,7 @@ def get_risk_outlook(
         )
         live_pm_crit = bool(r["live_pm25_critical"]) if r["live_pm25_critical"] is not None else False
         prov_alerts = alerts_by_prov.get(code, [])
+        mc_row = mc_by_prov.get(code, {})
 
         prov_record: dict[str, Any] = {
             "province_code": code,
@@ -602,6 +617,9 @@ def get_risk_outlook(
             "live_pm25_mean": round(float(r["live_pm25_mean"]), 1) if r["live_pm25_mean"] is not None else None,
             "live_air_date": str(r["air_obs_date"]) if r["air_obs_date"] else None,
             "recommended_policy": str(r["recommended_policy"] or ""),
+            "mc_var95_drop_pct": mc_row.get("var95_revenue_drop_pct"),
+            "mc_deficit_ratio_pct": mc_row.get("simulated_deficit_ratio_pct"),
+            "mc_var95_shortfall_mthb": mc_row.get("var95_revenue_shortfall_mthb"),
         }
 
         vuln = evaluate_province_vulnerability(prov_record, prov_alerts)

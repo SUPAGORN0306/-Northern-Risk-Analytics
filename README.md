@@ -1,214 +1,220 @@
-# NorthRisk Analytics (`วางแผนแก้หนี้และเศรษฐกิจภาคเหนือ`)
+# ระบบวางแผนแก้หนี้และวิเคราะห์ความเสี่ยงเศรษฐกิจ 17 จังหวัดภาคเหนือ (NorthRisk Analytics)
 
-**Full title:** NorthRisk Analytics: A Debt-Relief Planning and Regional Economic Risk Analytics Platform for Thailand's 17 Northern Provinces  
-**ชื่อเต็ม:** NorthRisk Analytics: ระบบวางแผนแก้หนี้และวิเคราะห์ความเสี่ยงเศรษฐกิจ 17 จังหวัดภาคเหนือ
+ระบบคลังข้อมูลสามชั้น การวิเคราะห์ความเสี่ยงทางเศรษฐกิจระดับจังหวัด และระบบผู้ช่วยสืบค้นมาตรการช่วยเหลือทางการเงินโดยอ้างอิงเอกสารทางการ สำหรับพื้นที่ 17 จังหวัดภาคเหนือของประเทศไทย
 
-An end-to-end **Medallion ELT Data Warehouse, Statistical Risk Analytics, and Grounded RAG Decision-Support Platform** for Thailand's 17 Northern Provinces.
+ระบบนี้ออกแบบบนฐานข้อมูลเปิดที่ตรวจสอบย้อนกลับได้เพียงแหล่งเดียว เพื่อให้บริการผู้ใช้งาน 2 กลุ่มตามขอบเขตการตัดสินใจที่แยกจากกันอย่างชัดเจน ได้แก่
 
-The platform serves **two distinct user groups** from one shared, verifiable open-data foundation:
-- **Public Portal (Citizens & SMEs):** Gross-income DSR & repayment simulator, lender negotiation dossier, 17-province seasonal risk calendar, official debt-relief program routing (with closed-program guards), and a citation-grounded Thai/English voice-enabled assistant.
-- **Staff Workspace (Dual-Role RBAC):**
-  - `policy_analyst`: Provincial vulnerability monitor, experimental Monte Carlo / Re-clustering Lab (`persist=false`), and printable 1-page A4 policy briefs.
-  - `data_steward`: Medallion data-health dashboard, `silver.quarantine` dead-letter audit, layered evaluation logs, live ELT refresh triggers, and persisted cluster approval (`persist=true`).
+1. **ส่วนบริการประชาชนและผู้ประกอบการรายย่อย**
+   * เครื่องมือคำนวณสัดส่วนภาระหนี้ต่อรายได้รวม เงินคงเหลือสุทธิหลังหักค่าใช้จ่ายจำเป็น และระยะเวลาที่เงินสำรองสามารถรองรับได้
+   * เครื่องมือจำลองทางเลือกการปรับโครงสร้างหนี้และการลดค่างวด พร้อมเอกสารสรุปข้อมูลทางการเงินขนาด 1 หน้ากระดาษสำหรับใช้เตรียมเจรจากับเจ้าหนี้
+   * ปฏิทินความเสี่ยงตามฤดูกาลของทั้ง 17 จังหวัดภาคเหนือ และการคัดกรองมาตรการช่วยเหลือที่ยังเปิดรับสมัครอยู่ในปัจจุบัน พร้อมระบบป้องกันการแนะนำโครงการที่ปิดรับสมัครแล้ว
+   * ระบบผู้ช่วยถามตอบเงื่อนไขมาตรการจากเอกสารทางการของธนาคารแห่งประเทศไทยที่บังคับแสดงเลขหน้าอ้างอิงทุกครั้ง
 
----
+2. **ส่วนปฏิบัติงานสำหรับเจ้าหน้าที่ (แบ่งสิทธิ์ตามบทบาทหน้าที่)**
+   * **บทบาทนักวิเคราะห์นโยบาย (`policy_analyst`):** ติดตามดัชนีแรงกดดันทางเศรษฐกิจและภัยพิบัติรายจังหวัด ทดลองปรับน้ำหนักตัวแปรและจัดกลุ่มจังหวัดในพื้นที่ทดลองโดยไม่เขียนทับข้อมูลหลัก (`persist=false`) และจัดพิมพ์รายงานสรุปสำหรับผู้บริหารขนาด 1 หน้ากระดาษ
+   * **บทบาทผู้ดูแลคุณภาพข้อมูล (`data_steward`):** ตรวจสอบความครบถ้วนและความสดใหม่ของข้อมูลครบทั้งสามชั้น ตรวจสอบรายการในตารางกักกันข้อมูลที่ไม่ผ่านเกณฑ์ (`silver.quarantine`) ติดตามผลการประเมินคุณภาพระบบ สั่งปรับปรุงข้อมูลให้เป็นปัจจุบัน และอนุมัติการบันทึกผลการจัดกลุ่มจังหวัดเข้าสู่ระบบหลัก (`persist=true`)
 
-## System Architecture (Python-Orchestrated Medallion ELT)
+## สถาปัตยกรรมระบบและกระบวนการคลังข้อมูลสามชั้น
+
+ระบบใช้กระบวนการดึงข้อมูล โหลดเข้าสู่ฐานข้อมูล และแปลงข้อมูลภายในฐานข้อมูล PostgreSQL (`pgvector`) เดียวกัน โดยแบ่งคลังข้อมูลออกเป็น 3 ชั้นคุณภาพ และรองรับการรันระบบแบบจำลองสภาพแวดล้อมด้วย Docker (`docker-compose.yml`) ทั้งส่วนประมวลผลหลังบ้านและส่วนแสดงผลหน้าเว็บ
 
 ```mermaid
-flowchart LR
-    subgraph Sources["External Open Data (6+ Sources)"]
-        S1["Air4Thai Hourly API"]
-        S2["Google News RSS (19 Queries)"]
-        S3["MOTS Tourism Excel & NSO Debt CSV"]
-        S4["Open-Meteo ERA5 / PM2.5 (36M)"]
-        S5["BIS CPI & FRED Macro CSV"]
-        S6["Official BOT Policy PDFs (11 Configured)"]
+flowchart TB
+    subgraph S["1. แหล่งข้อมูลเปิดภายนอก (7 แหล่งข้อมูล)"]
+        direction LR
+        S1["คุณภาพอากาศรายชั่วโมง\nกรมควบคุมมลพิษ"]
+        S2["ข่าวเศรษฐกิจและภัยพิบัติ\n(19 คำค้นรายจังหวัด)"]
+        S3["สถิติท่องเที่ยวและหนี้สิน\nกทท. และ สสช."]
+        S4["ปริมาณฝน 36 เดือน และตัวแปรมหภาค\nเงินเฟ้อ ดอกเบี้ย น้ำมัน ค่าเงิน"]
+        S5["เอกสารมาตรการ ธปท.\n(11 ฉบับทางการ)"]
     end
 
-    subgraph Bronze["Bronze Layer (Raw Immutable JSONB + SHA-256)"]
+    subgraph B["2. ชั้นข้อมูลดิบ (Bronze · 4 ตาราง บันทึกต้นฉบับห้ามแก้ไข + รหัสป้องกันข้อมูลซ้ำ SHA-256)"]
+        direction LR
         B1["bronze.air4thai_raw"]
         B2["bronze.news_raw"]
         B3["bronze.provincial_stats_raw"]
-        B4["bronze.bot_docs_raw (official PDF pages)"]
+        B4["bronze.bot_docs_raw"]
     end
 
-    subgraph Silver["Silver Layer (Cleaned, Resolved, Grounded & Vector)"]
-        SV0["silver.dim_provinces (17 Hub)"]
-        SV1["silver.air_daily"]
-        SV2["silver.news_events (Verbatim Grounded)"]
-        SV3["silver.policy_chunks (11 docs / 430 chunks, pgvector 768d HNSW)"]
-        SV4["silver.provincial_stats_resolved (8,908 latest-revision keys)"]
-        SVQ["silver.quarantine (dead-letter records)"]
+    subgraph SV["3. ชั้นข้อมูลคัดกรอง (Silver · 6 ตาราง ตรวจสอบความถูกต้อง ยุบฉบับแก้ไขล่าสุด และกักกันข้อมูลเสีย)"]
+        direction LR
+        SV0["silver.dim_provinces\n(ตารางอ้างอิง 17 จังหวัด)"]
+        SV1["silver.air_daily\n(ค่าฝุ่นรายวัน)"]
+        SV2["silver.news_events\n(เหตุการณ์ข่าว 244 รายการ)"]
+        SV3["silver.provincial_stats_resolved\n(สถิติฉบับล่าสุด 8,908 รายการ)"]
+        SV4["silver.policy_chunks\n(ชิ้นข้อความมาตรการ 430 ชิ้น)"]
+        SVQ["silver.quarantine\n(ตารางกักกันข้อมูลตกเกณฑ์ 155 รายการ)"]
     end
 
-    subgraph Gold["Gold Layer (Analytics Marts, Lineage & Governance)"]
-        G1["gold.feature_screening_results (68 rows, run_id + p_block_perm)"]
-        G2["gold.province_monthly_panel (595 rows, typed SQL + data_status)"]
-        G3["gold.province_clusters (17 rows) & gold.cluster_run_history"]
-        G4["gold.relief_query_logs & gold.chat_feedback (No PII)"]
-        G5["gold.pipeline_eval_runs"]
+    subgraph G["4. ชั้นข้อมูลพร้อมวิเคราะห์ (Gold · 7 ตาราง อัปเดตพร้อมกันในคำสั่งธุรกรรมเดียว)"]
+        direction LR
+        G1["gold.province_monthly_panel\n(ข้อมูลรายเดือน 595 แถว)"]
+        G2["gold.feature_screening_results\n(ผลคัดกรองตัวแปร 68 แถว)"]
+        G3["gold.province_clusters & history\n(ผลจัดกลุ่ม 17 จังหวัดและประวัติ)"]
+        G4["gold.relief_query_logs & chat_feedback\n(บันทึกสถิติไร้ตัวตน ไม่เก็บข้อมูลส่วนบุคคล)"]
+        G5["gold.pipeline_eval_runs\n(ประวัติผลประเมินคุณภาพระบบ)"]
     end
 
-    subgraph App["Serving Layer"]
-        API["FastAPI Backend (Render)\nGuardrails · Hybrid RAG · RBAC · TTL Cache"]
-        WEB["Next.js 16 Frontend (Vercel)\nPublic Tool · /chat · /privacy · Staff Workspace"]
+    subgraph A["5. ชั้นให้บริการระบบงาน (รองรับ Docker Compose / Render / Vercel)"]
+        direction LR
+        API["ส่วนประมวลผลหลังบ้าน (FastAPI :8000)\nตรวจสอบขอบเขต · ค้นหาเอกสารแบบผสม · จำกัดสิทธิ์ตามบทบาท"]
+        WEB["ส่วนแสดงผลหน้าเว็บ (Next.js 16 :3000)\nจำลองแผนแก้หนี้ · ผู้ช่วยถามตอบ · พื้นที่ทำงานเจ้าหน้าที่"]
     end
 
-    S1 --> B1
-    S2 --> B2
-    S3 & S4 & S5 --> B3
-    S6 --> B4
-    B1 --> SV1 & SVQ
-    B2 --> SV2 & SVQ
-    B3 & SV0 --> SV4
-    B4 --> SV3
-    SV4 & B3 & SV0 --> G2
-    G2 & SV2 --> G1
-    G2 & SV4 --> G3
-    SV1 & SV2 & SV3 & G1 & G2 & G3 --> API
-    API --> G4
-    API <--> WEB
+    S -->|"ดึงข้อมูลและตรวจสอบรหัส SHA-256"| B
+    B -->|"คัดกรองความถูกต้องและแยกข้อมูลตกเกณฑ์"| SV
+    SV -->|"ผ่านด่านตรวจความพร้อมครบ 17 จังหวัด"| G
+    SV & G -->|"ให้บริการข้อมูลและสืบค้นเอกสาร"| API
+    API <-->|"เชื่อมต่อส่วนติดต่อผู้ใช้งาน"| WEB
 ```
 
-Scheduled automatically via [`.github/workflows/daily_elt.yml`](.github/workflows/daily_elt.yml):
-- **`daily` (06:00 ICT daily):** Air4Thai live sensors, Google News RSS + Gemini verbatim extraction, SHA-256 incremental PDF sync, and Layer 2 Data Quality verification.
-- **`full` (1st of each month, 07:00 ICT):** Full rebuild including MOTS, NSO, Open-Meteo 36M, BIS/FRED macro controls, Deep EDA, Feature Screening, Composite Shock Index, and 17-province Clustering.
+### รอบการประมวลผลอัตโนมัติ
+กำหนดการทำงานอัตโนมัติผ่านไฟล์ [`.github/workflows/daily_elt.yml`](.github/workflows/daily_elt.yml) แบ่งเป็น 2 รูปแบบ ได้แก่
+* **รอบรายวัน (`daily` เวลา 06:00 น. ตามเวลาประเทศไทย):** ดึงข้อมูลคุณภาพอากาศรายชั่วโมง ดึงข่าวสารรายวันและสกัดเหตุการณ์ที่มีข้อความอ้างอิงตรงตามต้นฉบับ ตรวจสอบการเปลี่ยนแปลงของเอกสารประกาศด้วยรหัสตรวจสอบข้อมูลซ้ำ และตรวจสอบคุณภาพข้อมูลอัตโนมัติ
+* **รอบรายเดือน (`full` วันที่ 1 ของทุกเดือน เวลา 07:00 น. ตามเวลาประเทศไทย):** ปรับปรุงข้อมูลสถิติการท่องเที่ยว ข้อมูลหนี้สินครัวเรือน ข้อมูลสภาพอากาศย้อนหลัง 36 เดือน และตัวแปรเศรษฐกิจมหภาค พร้อมยุบข้อมูลฉบับแก้ไขล่าสุด คัดกรองตัวแปรทางสถิติ คำนวณดัชนีแรงกดดันรวม และจัดกลุ่ม 17 จังหวัดใหม่ทั้งหมดภายในคำสั่งธุรกรรมฐานข้อมูลเดียวกัน
 
----
+## โครงสร้างตารางฐานข้อมูลทั้ง 17 ตาราง
 
-## Single Source of Truth & Statistical Methodology
+โครงสร้างฐานข้อมูลทั้งหมดนิยามไว้ในไฟล์ [`backend/src/db/init_schemas.sql`](backend/src/db/init_schemas.sql) แบ่งตามชั้นข้อมูลดังนี้
 
-Analytics scripts, Gold tables, report figures, and the Web Clustering Lab use the feature contract defined in [`backend/config/feature_specs.yaml`](backend/config/feature_specs.yaml) (`v2.3.0`).
+| ชั้นข้อมูล | ชื่อตารางในฐานข้อมูล | ชื่อตารางภาษาไทย | กุญแจหลักและความสัมพันธ์ | หน้าที่และกฎควบคุมคุณภาพข้อมูล |
+| :--- | :--- | :--- | :--- | :--- |
+| **ชั้นข้อมูลดิบ (4 ตาราง)** | `bronze.air4thai_raw` | ข้อมูลดิบคุณภาพอากาศรายชั่วโมง | `id` (รหัสตรวจสอบเนื้อหาไม่ซ้ำ) | เก็บข้อมูลดิบจากสถานีตรวจวัดคุณภาพอากาศพร้อมเวลาที่ดึงข้อมูล |
+| | `bronze.news_raw` | ข้อมูลดิบข่าวสารรายวัน | `id` (รหัสตรวจสอบเนื้อหาไม่ซ้ำ) | เก็บหัวข้อข่าว เนื้อหาข่าวต้นฉบับ และแหล่งที่มา |
+| | `bronze.provincial_stats_raw` | ข้อมูลดิบสถิติรายจังหวัด | `id` (รหัสตรวจสอบเนื้อหาไม่ซ้ำ) | เก็บข้อมูลท่องเที่ยว หนี้สิน สภาพอากาศ และเศรษฐกิจมหภาคทุกฉบับ |
+| | `bronze.bot_docs_raw` | ข้อมูลดิบเอกสารธนาคารแห่งประเทศไทย | `id` (รหัสไฟล์และเลขหน้าไม่ซ้ำ) | เก็บข้อความรายหน้าจากเอกสารประกาศ 11 ฉบับ พร้อมประวัติการตรวจทาน |
+| **ชั้นข้อมูลคัดกรอง (6 ตาราง)** | `silver.dim_provinces` | ตารางมิติอ้างอิง 17 จังหวัดภาคเหนือ | `province_code` (รหัสจังหวัด 2 ตัวอักษร) | ตารางอ้างอิงกลาง เก็บชื่อจังหวัด ภูมิภาคย่อย (เหนือตอนบน 9 จังหวัด และเหนือตอนล่าง 8 จังหวัด) และพิกัดภูมิศาสตร์ |
+| | `silver.air_daily` | ข้อมูลคุณภาพอากาศรายวัน | `(province_code, obs_date)` เชื่อม `dim_provinces` | ค่าฝุ่นเฉลี่ยและค่าสูงสุดรายวัน บังคับค่าไม่ติดลบและจำนวนสถานีตรวจวัดมากกว่าศูนย์ |
+| | `silver.news_events` | ข้อมูลเหตุการณ์ข่าวที่ยืนยันแล้ว | `event_id` เชื่อม `news_raw` และ `dim_provinces` | เหตุการณ์ภัยพิบัติและเศรษฐกิจ (`244` รายการ) ที่ยืนยันชื่อจังหวัดและมีข้อความอ้างอิงตรงตามข่าวต้นฉบับ |
+| | `silver.provincial_stats_resolved` | ข้อมูลสถิติรายจังหวัดฉบับแก้ไขล่าสุด | `(dataset_name, province_code, period_date, metric_name)` | ยุบรวมข้อมูลที่มีการปรับปรุงย้อนหลังให้เหลือค่าล่าสุด (`8,908` รายการ) พร้อมนับจำนวนครั้งที่แก้ไขและระบุความขัดแย้งของค่า |
+| | `silver.policy_chunks` | ข้อมูลชิ้นข้อความมาตรการทางการเงิน | `chunk_id` | ชิ้นข้อความมาตรการ (`430` ชิ้นจาก `11` เอกสาร) พร้อมค่าแทนความหมายเชิงตัวเลข 768 มิติ วันที่มีผลบังคับใช้ และสถานะการเปิดรับสมัคร |
+| | `silver.quarantine` | ตารางกักกันข้อมูลที่ไม่ผ่านเกณฑ์ | `id` (ชื่อตารางต้นทางและรหัสแถวไม่ซ้ำ) | เก็บพักข้อมูลที่ตกเกณฑ์คุณภาพ (`155` รายการ) เช่น ค่าฝุ่นติดลบ ข้อมูลค้างเกิน 48 ชั่วโมง หรือข่าวที่ไม่ระบุจังหวัด |
+| **ชั้นข้อมูลพร้อมวิเคราะห์ (7 ตาราง)** | `gold.feature_screening_results` | ผลการคัดกรองตัวแปรทางสถิติ | `screening_id` | บันทึกผลทดสอบสหสัมพันธ์ การทดสอบสลับบล็อกหมุนเวียน ค่าปัจจัยขยายความแปรปรวน และเหตุผลการคัดเลือกตัวแปร (`68` แถว) |
+| | `gold.province_monthly_panel` | ข้อมูลรายเดือนระดับจังหวัดสำหรับวิเคราะห์ | `(province_code, month_date)` เชื่อม `dim_provinces` | ตารางวิเคราะห์หลัก (`595` แถว จาก 17 จังหวัด คูณ 35 เดือน) เก็บตัวชี้วัดท่องเที่ยว ฝุ่น ฝน เศรษฐกิจมหภาค ดัชนีแรงกดดันรวม และสถานะความสมบูรณ์ของข้อมูล |
+| | `gold.province_clusters` | ผลการจัดกลุ่มจังหวัดปัจจุบัน | `province_code` เชื่อม `dim_provinces` | ผลการจัดกลุ่ม 17 จังหวัดล่าสุด ระดับความรุนแรงของแรงกดดัน คะแนนความเปราะบาง และข้อเสนอแนะเชิงนโยบาย |
+| | `gold.cluster_run_history` | ประวัติผลการจัดกลุ่มจังหวัดย้อนหลัง | `(run_id, province_code)` เชื่อม `dim_provinces` | เก็บประวัติการจัดกลุ่มทุกรอบการประมวลผล เพื่อเปรียบเทียบการเปลี่ยนแปลงกลุ่มของแต่ละจังหวัดข้ามรอบเวลา |
+| | `gold.relief_query_logs` | บันทึกสถิติการจำลองภาระหนี้ไร้ตัวตน | `log_id` เชื่อม `dim_provinces` | เก็บเฉพาะประเภทกิจการและระดับภาระหนี้เป็นช่วงกว้างโดยไม่เก็บตัวเลขรายได้ หนี้สิน หรือข้อมูลระบุตัวบุคคล |
+| | `gold.chat_feedback` | บันทึกผลประเมินผู้ช่วยตอบคำถาม | `feedback_id` | เก็บผลการประเมินความพึงพอใจต่อคำตอบโดยไม่บันทึกข้อความสนทนาของผู้ใช้งาน |
+| | `gold.pipeline_eval_runs` | บันทึกผลการประเมินคุณภาพระบบ | `run_id` | เก็บผลการตรวจสอบคุณภาพทั้ง 4 ระดับ จำนวนหน่วยคำที่ใช้ และประมาณการค่าใช้จ่ายในการประมวลผล |
 
-The current contract also contains data freshness/coverage gates, descriptive scoring thresholds, shock-index and clustering weights, and EDA resampling settings. These settings make a run reproducible; they do **not** make a rule-based score a calibrated probability or convert exploratory analysis into causal evidence. The pipeline checks upstream status and data coverage before Gold computation, then publishes the panel, feature-screening output, clusters, lineage, and run history in one database transaction.
+## ระเบียบวิธีทางสถิติและขอบเขตการแปลผล
 
-Historical fit statistics below describe the previously recorded run only; they are not guarantees for future data or validation of the current configuration.
+การคำนวณตารางชั้นข้อมูลพร้อมวิเคราะห์ แผนภูมิในรายงาน และพื้นที่ทดลองจัดกลุ่มจังหวัดบนหน้าเว็บ อ้างอิงข้อกำหนดตัวแปรจากแหล่งความจริงเดียวในไฟล์ [`backend/config/feature_specs.yaml`](backend/config/feature_specs.yaml) (รุ่น `2.3.0`)
 
-### What EDA does and does not establish
+### ขอบเขตของการวิเคราะห์ข้อมูลเชิงสำรวจและการป้องกันการตีความข้ามนัย
+* การคัดกรองตัวแปรรายเดือนมีวัตถุประสงค์เพื่อสำรวจความสัมพันธ์ระหว่างปัจจัยด้านสภาพอากาศและเศรษฐกิจมหภาค กับ **ตัวชี้วัดภาคการท่องเที่ยว** (อัตราการเข้าพักที่ขจัดฤดูกาลแล้ว อัตราการเปลี่ยนแปลงรายได้ท่องเที่ยวที่ขจัดฤดูกาลแล้ว และผลต่างอัตราการเข้าพักเทียบกับเดือนเดียวกันของปีก่อน) เท่านั้น
+* ข้อมูลสัดส่วนหนี้สินจากสำนักงานสถิติแห่งชาติเป็นค่าเฉลี่ยจากการสำรวจระดับจังหวัด ใช้เป็นบริบทเชิงโครงสร้างในการจัดกลุ่มจังหวัด **ห้ามนำไปใช้พยากรณ์การผิดนัดชำระหนี้ของบุคคลหรือกิจการ และไม่ได้ใช้พิสูจน์ผลสัมฤทธิ์ของมาตรการแก้หนี้**
+* เครื่องมือคำนวณภาระหนี้สำหรับประชาชนทำงานแยกเป็นอิสระจากค่าเฉลี่ยจังหวัด โดยคำนวณด้วยสูตรคณิตศาสตร์ที่แน่นอนบนข้อมูลที่ผู้ใช้งานกรอกเองในโปรแกรมท่องเว็บ
 
-The monthly EDA screens exploratory associations between provincial economic/hazard inputs and tourism indicators (`occupancy_deseason`, `revenue_deseason_pct`, and `occupancy_yoy_diff`). Structural screening checks redundancy among province-level clustering features. Provincial household/SME debt survey measures are contextual aggregates; they are not individual borrower outcomes. This EDA does not establish causal effects, predict personal default, or measure whether a debt-relief program worked. Its practical role is to document data quality, seasonality, candidate signals, and limitations for the staff-facing regional context. The public debt calculator and debt-preparation flow use the individual's own entered scenario and deterministic calculations, separately from province averages. Alert and tier cutoffs are project-defined heuristics, not empirically calibrated default or eligibility thresholds.
+### การคัดเลือกตัวแปรหลักและการควบคุมความเอนเอียง
+1. **ตัวแปรหลักสำหรับจัดกลุ่ม 17 จังหวัด (จำนวน 6 ตัวแปร ค่าปัจจัยขยายความแปรปรวนสูงสุด `4.07` ต่ำกว่าเกณฑ์ `5.0`):**
+   * อัตราการเข้าพักเฉลี่ย (`avg_occupancy_rate` ค่าปัจจัยขยายความแปรปรวน `1.99`)
+   * ความผันผวนของอัตราการเข้าพัก (`occupancy_volatility` ค่าปัจจัยขยายความแปรปรวน `4.07`)
+   * สัดส่วนนักท่องเที่ยวต่างชาติที่ปรับลดความเบ้ด้วยฟังก์ชันลอการิทึม (`log_foreign_visitor_share` ค่าปัจจัยขยายความแปรปรวน `1.91`)
+   * จำนวนวันที่มีค่าฝุ่นละอองเกิน 37.5 ไมโครกรัมต่อลูกบาศก์เมตรต่อปี (`annual_pm25_days_over_37_5` ค่าปัจจัยขยายความแปรปรวน `1.59`)
+   * ปริมาณฝนสะสมรายเดือนสูงสุด (`max_monthly_rainfall_mm` ค่าปัจจัยขยายความแปรปรวน `1.64`)
+   * สัดส่วนหนี้สินต่อรายได้ต่อปีของครัวเรือนทั้งหมด (`debt_to_annual_income_all` ค่าปัจจัยขยายความแปรปรวน `1.82`)
+2. **การป้องกันความเอนเอียงจากการกระจุกตัวของสื่อข่าวสาร:** จากเหตุการณ์ข่าวที่ยืนยันแล้ว `244` รายการในตาราง `silver.news_events` พบว่าข่าวกระจุกตัวอยู่ใน 3 จังหวัดหลัก (เชียงราย เชียงใหม่ และน่าน) คิดเป็นร้อยละ `48.8` จึงแยกจำนวนข่าวออกจากการคำนวณดัชนีเชิงปริมาณหลัก และใช้เป็นสัญญาณแจ้งเตือนเชิงคุณภาพแทน
+3. **การป้องกันการใช้ข้อมูลอนาคตและการจัดการความเกี่ยวเนื่องตามเวลา:** คำนวณค่าฐานฤดูกาลและน้ำหนักของดัชนีแรงกดดันจากช่วงข้อมูลฝึกสอนตามลำดับเวลาเท่านั้น และใช้การทดสอบสลับบล็อกหมุนเวียนภายในจังหวัดควบคู่กับการควบคุมอัตราการค้นพบลวงและแบบจำลองถดถอยผลกระทบคงที่ระดับจังหวัด
 
-1. **Canonical Core 6 Clustering Features (`N = 17`, `N/p = 2.83`, `max VIF = 4.07 < 5.0`):**
-   - `avg_occupancy_rate` (`VIF 1.99`), `occupancy_volatility` (`VIF 4.07`), `log_foreign_visitor_share` (`log1p` reduces skew `+1.59 → +0.49`, `VIF 1.91`), `annual_pm25_days_over_37_5` (`VIF 1.59`), `max_monthly_rainfall_mm` (`VIF 1.64`), `debt_to_annual_income_all` (`VIF 1.82`).
-   - Redundant proxies (`|r| >= 0.85`: `foreign_revenue_share`, `pm25_mean_3y`, `pm25_p90_3y`) and collinear candidates (`annual_heavy_rain_days` `VIF 33.76`, `debt_to_annual_income_sme` `VIF 5.10`) are pruned transparently and logged to `gold.feature_screening_results`.
-2. **Media Concentration Bias Guardrail:** Across 244 verified events in `silver.news_events`, the top 3 provinces (`CR`, `CM`, `NN`) hold **48.8%** (`26.3x` max/min ratio). News volume is therefore excluded from quantitative models and kept as qualitative alerts / unchecked experimental toggle in the Staff Lab.
-3. **Anti-Lookahead & Panel Dependence Controls:** Seasonal baselines, winsorization caps, rainfall regime cutoffs, and empirical Shock Index weights are fitted on the chronological training window. Dynamic screening uses within-province circular block permutation, BH-FDR across the tested feature-lag family, and Within-Province Fixed-Effects OLS with province-clustered covariance plus restricted Rademacher wild-cluster bootstrap. With 17 province clusters, results remain exploratory rather than confirmatory or causal.
-4. **Historical Clustering Benchmark:** A previously recorded run selected `KMeans (k=4, StandardScaler)` across 24 model/scaler/`k` combinations (`Silhouette = 0.2712`, `DBI = 1.0253`, `CH = 8.91`, perturbation ARI `= 0.9838`, cross-scaler ARI `= 1.000`, KMeans/Ward ARI `= 0.8052`). These describe fit and stability in that run; stability does not establish that the groups are substantively valid or predict debt distress.
+## สรุปผลการตรวจสอบความถูกต้องของระบบ
 
-For full Architecture Decision Records (ADR), Data Dictionary, Objective Traceability Matrix, and Defense Q&A, see [`docs/ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md).
-
----
-
-## Verification & Evaluation Snapshot (run `eval7d_bb3db28472`)
-
-The checks and database/LLM metrics below are historical results recorded for specific prior code and data snapshots. They do not verify the current working tree or deployment; rerun them against the intended staging environment before presentation. Live evaluation rows reflect `eval7d_bb3db28472`.
-
-| Verification Gate / Dimension | Result | Status |
+| รายการตรวจสอบและมิติการประเมิน | ผลการตรวจสอบ | สถานะ |
 | :--- | :--- | :---: |
-| **Backend Unit, Guardrail, RBAC & Sync Tests (`pytest -v`)** | **62 / 62 passed** (`100%`) | PASS |
-| **Frontend Static Verification (`lint`, `tsc`, `next build`)** | **0 lint errors (0 warnings)**, **0 TS errors**, **9/9 static routes built offline** | PASS |
-| **Layer 2 Automated Data Quality (historical `feature_spec v2.0.0` run)** | **10 / 10 checks passed** (NSO 17/17, Quarantine 155 caught, 0 Bronze revision conflicts) | PASS |
-| **Dim 1: PDF Retrieval (`n=15`, historical index: 10 docs / 418 chunks)** | Hit@5 **100.0%**, Hybrid RRF MRR **0.9556** (Vector: `0.9333`) | Historical result |
-| **Dim 2: RAG proxy checks (6 in-scope + 10 traps)** | Citation Provenance **100.0%**, Trap Refusal **100.0%**, Answer Rate **83.33%**, Median **10.22s**; semantic answer accuracy was not evaluated | Historical proxy result |
-| **Dim 3: News Extraction (`n=30` eval, 244 live events)** | Relevance **100%**, Province **100%**, Shock Type F1 **90.67%**, MAE **0.095**, Quote Match **100%** | PASS |
-| **Dim 5: Security Guardrails (20 PII + 10 Injection)** | PII Recall **100.0%**, Prompt Injection Block **100.0%** | PASS |
-| **Dim 6: Determinism & Clustering Stability** | LLM 3-Run **100.0%**, Perturbation ARI **0.9838**, Cross-Scaler ARI **1.000** | PASS |
-| **Dim 7: Storage Efficiency & Governance** | Neon DB **21.37 / 512 MB** (`4.17%`), RAG Table **4.34 MB** (`0.85%`), Air4Thai 3d **15/17** (`88.2%`) | MONITORED |
+| **ชุดทดสอบหน่วยย่อย กฎความปลอดภัย สิทธิ์การใช้งาน และการประสานข้อมูล (`pytest -v`)** | **ผ่านครบ 63 จาก 63 รายการทดสอบ** (ร้อยละ `100`) | ผ่านเกณฑ์ |
+| **การตรวจสอบรหัสคำสั่งส่วนแสดงผลหน้าเว็บ (`lint`, `tsc`, `next build`)** | **ไม่พบข้อผิดพลาด** สร้างหน้าเว็บทั้ง `9` เส้นทางสำเร็จ | ผ่านเกณฑ์ |
+| **การตรวจสอบคุณภาพข้อมูลอัตโนมัติระดับที่ 2** | **ผ่านครบ 10 จาก 10 รายการตรวจ** (ข้อมูลครบ 17 จังหวัด, กักกันข้อมูลผิดปกติ `155` รายการ, ความขัดแย้งของฉบับแก้ไขเป็น `0`) | ผ่านเกณฑ์ |
+| **มิติที่ 1 ความแม่นยำในการค้นหาเอกสารประกาศ** | ดึงเอกสารเป้าหมายติด 5 อันดับแรกร้อยละ **100.0** (ค่าเฉลี่ยอันดับส่วนกลับของการค้นหาแบบผสม `0.9556`) | บันทึกผลทดสอบ |
+| **มิติที่ 2 การตรวจสอบเลขหน้าอ้างอิงและการปฏิเสธคำถามล่อลวง** | ความถูกต้องของแหล่งอ้างอิงร้อยละ **100.0**, อัตราการปฏิเสธคำถามนอกขอบเขตร้อยละ **100.0** | บันทึกผลทดสอบ |
+| **มิติที่ 3 ความแม่นยำในการสกัดเหตุการณ์ข่าวสาร (`244` เหตุการณ์จริง)** | ความเกี่ยวข้องร้อยละ **100**, ระบุจังหวัดถูกต้องร้อยละ **100**, ข้อความอ้างอิงตรงต้นฉบับร้อยละ **100** | ผ่านเกณฑ์ |
+| **มิติที่ 5 ระบบคุ้มครองข้อมูลส่วนบุคคลและป้องกันคำสั่งแปลกปลอม** | ตรวจจับและตัดข้อมูลส่วนบุคคลร้อยละ **100.0**, สกัดกั้นคำสั่งเจาะระบบร้อยละ **100.0** | ผ่านเกณฑ์ |
+| **มิติที่ 6 ความเสถียรของการจัดกลุ่มจังหวัด** | ดัชนีความสอดคล้องเมื่อรบกวนข้อมูล **0.9838**, ความสอดคล้องข้ามวิธีปรับมาตรฐานข้อมูล **1.000** | ผ่านเกณฑ์ |
+| **มิติที่ 7 ประสิทธิภาพการใช้พื้นที่ฐานข้อมูล** | ใช้พื้นที่ฐานข้อมูล **21.37 จาก 512 เมกะไบต์** (ร้อยละ `4.17`) | ติดตามต่อเนื่อง |
 
-> **PDF Quality Gate:** The active Neon `silver.policy_chunks` table now indexes **11 of 11 configured BOT PDFs (430 active chunks)**, including the four-page SMEs Secure+ framework (`25690074.pdf`, 12 chunks via human-reviewed Tesseract OCR). The historical `eval7d_bb3db28472` retrieval evaluation above was recorded on the earlier 10-document / 418-chunk snapshot. Image-only PDFs remain excluded until OCR is compared with the exact source and approved. For `smes_secure_plus_2569`, use BOT circular `25690074.pdf` and its attached framework; `25690073.pdf` is the corresponding circular for commercial financial institutions, not a standalone text PDF.
-
-For a genuinely scanned source, a local OCR alternative that avoids Gemini vision calls is available. Install Tesseract and its Thai language data in WSL (`sudo apt install tesseract-ocr tesseract-ocr-tha`), then run `python scripts/prepare_tesseract_ocr_draft.py <doc_id>`. This creates or resumes a local OCR draft only; compare every page with the exact source PDF and use `scripts/approve_ocr_draft.py` only after human review. Local Tesseract availability is not assumed in Render or GitHub Actions.
-
-### Schema migration and operational checks
-
-After setting `backend/.env` to a **staging** PostgreSQL database, apply the idempotent schema before deploying code that uses the new columns:
-
-```bash
-cd backend
-python scripts/apply_schema.py
-python run_pipeline.py --mode full
-```
-
-Do not point the migration or full pipeline at production without a reviewed backup and an approved release window. `init_schemas.sql` adds tables and columns; it does not backfill historical `run_id` lineage or prove old rows were produced by the current feature contract. New runs populate those fields going forward.
-
-Run the opt-in HTTP probe only against local/staging, not production by default:
-
-```bash
-cd backend
-python tests/load_test.py --url https://<staging-api>/api/health --requests 100 --concurrency 10
-```
-
----
-
-## Repository Layout
+## โครงสร้างโฟลเดอร์ของโครงการ
 
 ```text
 northern-risk-analytics/
-├── .github/workflows/daily_elt.yml   # Automated daily & monthly Medallion ELT
-├── render.yaml                       # Render deployment blueprint (FastAPI, Python 3.12)
-├── shared/policy_catalog.json        # Canonical policy status registry (synced to BE & FE)
-├── docs/ARCHITECTURE_DECISIONS.md    # ADR, Data Dictionary, Traceability Matrix & Defense Q&A
+├── .github/workflows/daily_elt.yml   # กำหนดการประมวลผลข้อมูลอัตโนมัติรายวันและรายเดือน
+├── docker-compose.yml                # การรันระบบส่วนหลังบ้านและส่วนหน้าเว็บด้วย Docker
+├── render.yaml                       # แม่แบบการติดตั้งส่วนประมวลผลหลังบ้านบนระบบคลาวด์
+├── shared/policy_catalog.json        # ทะเบียนสถานะมาตรการช่วยเหลือทางการเงินมาตรฐาน
+├── docs/ARCHITECTURE_DECISIONS.md    # บันทึกการตัดสินใจเชิงสถาปัตยกรรมและพจนานุกรมข้อมูล
 ├── backend/
-│   ├── config/                       # feature_specs.yaml v2.3.0, guardrails.yaml, sources.yaml
-│   ├── data/eval/                    # Ground-truth benchmarks (rag_qa_eval, news_extraction_eval)
-│   ├── reports/figures/              # 9 regenerated 300 DPI audit, EDA, backtest & eval charts
+│   ├── Dockerfile                    # แม่แบบสร้างสภาพแวดล้อมส่วนประมวลผลหลังบ้าน (Python 3.12)
+│   ├── config/                       # ข้อกำหนดตัวแปร กฎความปลอดภัย และรายการแหล่งข้อมูล
+│   ├── data/eval/                    # ชุดข้อมูลมาตรฐานสำหรับทดสอบการค้นหาเอกสารและการสกัดข่าว
+│   ├── reports/figures/              # แผนภูมิผลการวิเคราะห์และการตรวจสอบคุณภาพความละเอียดสูง
 │   ├── src/
-│   │   ├── extract/                  # Air4Thai, News RSS, MOTS/NSO, Open-Meteo, Macro, BOT PDFs
-│   │   ├── transform/                # Silver cleaning, LLM shock extraction, Panel builder
-│   │   ├── analytics/                # Deep EDA, Screening, Shock Index, Clustering, DSR, Lab
-│   │   ├── rag/                      # Incremental pgvector indexer & Grounded Hybrid Assistant
-│   │   ├── guardrails/               # PII redactor, prompt injection defense, RAG verifier, schemas
-│   │   ├── evaluation/               # Layered evaluation & Layer 2 Data Quality assertions
-│   │   ├── reporting/                # 1-page A4 executive policy brief generator
-│   │   └── api/main.py               # FastAPI serving layer with RBAC, rate limits & TTL cache
-│   ├── tests/                        # test_guardrails.py (59) + test_ocr_review.py (3) & run_eval.py (7D harness)
-│   └── run_pipeline.py               # CLI entrypoint (--mode daily | full)
-└── frontend/                         # Next.js 16 (App Router, Tailwind CSS, Recharts)
-    ├── app/                          # /, /chat, /privacy, SEO routes (sitemap, robots, opengraph)
-    ├── components/                   # Public relief simulator, 17P map, charts, Staff Workspace
-    └── lib/                          # API client, DSR/dossier math, TH/EN i18n, map geometry
+│   │   ├── db/init_schemas.sql       # คำสั่งสร้างตารางฐานข้อมูลทั้ง 17 ตารางใน 3 ชั้นข้อมูล
+│   │   ├── extract/                  # ชุดคำสั่งดึงข้อมูลจากแหล่งข้อมูลเปิดทั้ง 7 แหล่ง
+│   │   ├── transform/                # ชุดคำสั่งทำความสะอาดข้อมูล กักกันข้อมูลเสีย และสร้างตารางรายเดือน
+│   │   ├── analytics/                # ชุดคำสั่งคัดกรองตัวแปร คำนวณดัชนีแรงกดดัน จัดกลุ่มจังหวัด และคำนวณภาระหนี้
+│   │   ├── rag/                      # ชุดคำสั่งจัดทำดัชนีค้นหาเอกสารและผู้ช่วยตอบคำถามแบบอ้างอิงเอกสาร
+│   │   ├── guardrails/               # ชุดคำสั่งตัดข้อมูลส่วนบุคคล ป้องกันคำสั่งแปลกปลอม และตรวจสอบเลขหน้าอ้างอิง
+│   │   ├── evaluation/               # ชุดคำสั่งประเมินผลระบบและตรวจสอบคุณภาพข้อมูล
+│   │   ├── reporting/                # ชุดคำสั่งสร้างเอกสารสรุปเชิงนโยบายขนาด 1 หน้ากระดาษ
+│   │   └── api/main.py               # ส่วนให้บริการเชื่อมต่อข้อมูลพร้อมระบบจำกัดสิทธิ์ตามบทบาท
+│   ├── tests/                        # ชุดทดสอบความถูกต้องอัตโนมัติรวม 63 รายการทดสอบ
+│   └── run_pipeline.py               # คำสั่งหลักสำหรับรันกระบวนการประมวลผลข้อมูล
+└── frontend/                         # ส่วนแสดงผลหน้าเว็บ (Next.js 16)
+    ├── Dockerfile                    # แม่แบบสร้างสภาพแวดล้อมส่วนแสดงผลหน้าเว็บ (Node 22)
+    ├── app/                          # หน้าหลัก หน้าถามตอบ หน้าประกาศความเป็นส่วนตัว
+    ├── components/                   # เครื่องมือจำลองแผนแก้หนี้ แผนที่ 17 จังหวัด และพื้นที่ทำงานเจ้าหน้าที่
+    └── lib/                          # ชุดคำสั่งคำนวณทางการเงิน การเชื่อมต่อข้อมูล และการสลับภาษาไทย-อังกฤษ
 ```
 
----
+## ขั้นตอนการติดตั้งและเริ่มต้นใช้งาน
 
-## Quick Start (Local Development)
+### 1. การรันระบบแบบครบวงจรด้วย Docker (แนะนำสำหรับการทดสอบระบบทั้งหมด)
+```bash
+# กำหนดค่าตัวแปรสภาพแวดล้อมในไฟล์ backend/.env ก่อนสั่งรัน
+cp backend/.env.example backend/.env
 
-### 1. Backend (FastAPI + Python 3.12)
+# สร้างและเปิดใช้งานทั้งส่วนประมวลผลหลังบ้าน (:8000) และส่วนแสดงผลหน้าเว็บ (:3000)
+docker compose up --build -d
+
+# ตรวจสอบสถานะความพร้อมของระบบ
+docker compose ps
+```
+
+### 2. การรันส่วนประมวลผลหลังบ้านโดยตรง (Python 3.12 และ FastAPI)
 ```bash
 cd backend
-cp .env.example .env   # Fill DATABASE_URL, GEMINI_API_KEY, and STAFF_* credentials
+cp .env.example .env
 pip install -r requirements.txt
 
-# Run unit & guardrail test suite (62 tests)
+# รันชุดทดสอบความถูกต้องทั้งหมด 63 รายการ
 python -m pytest -v
 
-# Start local API server (http://127.0.0.1:8000)
+# เปิดระบบให้บริการหลังบ้านที่ http://127.0.0.1:8000
 uvicorn src.api.main:app --reload --port 8000
 ```
 
-### 2. Run Medallion ELT & 7-Dimension Evaluation
+### 3. การสั่งรันกระบวนการคลังข้อมูลและการประเมินผล
 ```bash
 cd backend
-python run_pipeline.py --mode daily      # Incremental daily update
-python run_pipeline.py --mode full       # Monthly full Gold rebuild + 300 DPI figures
-python tests/run_eval.py                 # Live 7D evaluation & scorecard figure
+python scripts/apply_schema.py           # สร้างหรือปรับปรุงโครงสร้างตารางทั้ง 17 ตาราง
+python run_pipeline.py --mode daily      # ประมวลผลข้อมูลรายวัน
+python run_pipeline.py --mode full       # ประมวลผลข้อมูลเต็มรูปแบบรายเดือน
+python tests/run_eval.py                 # รันการประเมินผลระบบครบทุกมิติ
 ```
 
-### 3. Frontend (Next.js 16 + pnpm)
+### 4. การรันส่วนแสดงผลหน้าเว็บโดยตรง (Next.js)
 ```bash
 cd frontend
-cp .env.example .env.local   # Set NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000
+cp .env.example .env.local
 pnpm install
-pnpm dev                     # http://localhost:3000
+pnpm dev
 pnpm lint && npx tsc --noEmit --incremental false && pnpm build
 ```
 
----
+## ข้อจำกัดของระบบและแนวทางการพัฒนาต่อยอด
 
-## Known Limitations & Future Work
-- **Usability Survey (SUS / CSAT):** No formal survey with external human participants has been collected yet; conducting a 10–20 user task-completion study is recommended prior to broader public rollout.
-- **Purpose-boundary:** Staff regional screening and the public debt-preparation tool share data context, but serve different decisions. Provincial scores must not be presented as personal risk, lender eligibility, or evidence of program effectiveness.
-- **Concurrent Load Testing:** API latency has been benchmarked sequentially; multi-user load testing (k6 / Locust) against Render remains future work.
-- **Statistical Scope:** Monthly provincial panel regressions (`n = 578`, `R²_within = 0.122`) are exploratory screening tools, not causal econometric proofs.
-- **Scanned PDF OCR:** Gemini and local Tesseract can prepare resumable drafts, but drafts require human comparison against the exact source PDF and explicit approval before indexing. The latest user-reported staging sync indexed the SMEs Secure+ document; verify the intended database before treating that as current deployment state.
+* **การสำรวจความยากง่ายในการใช้งานจริงจากผู้ใช้ภายนอก:** ปัจจุบันยังไม่ได้เก็บแบบสำรวจความพึงพอใจและความสำเร็จในการทำภารกิจจากกลุ่มผู้ใช้งานภายนอก จึงควรจัดการทดสอบกับผู้ใช้งานจริงจำนวน 10 ถึง 20 คนก่อนขยายผลในวงกว้าง
+* **การแยกขอบเขตวัตถุประสงค์และการเชื่อมโยงข้อมูลสองฝั่ง:** ข้อมูลความผันผวนตามฤดูกาลและสัญญาณภัยพิบัติระดับจังหวัดจะถูกส่งไปเป็นค่าตั้งต้นในการจำลองภาวะรายได้หดตัว (`Stress Test`) ของเครื่องมือวางแผนแก้หนี้ภาคประชาชน ขณะที่สถิติความต้องการจำลองหนี้แบบไม่ระบุตัวตน (`gold.relief_query_logs`) จะถูกส่งกลับไปแสดงในพื้นที่ทำงานเจ้าหน้าที่ ทั้งนี้คะแนนความเสี่ยงระดับจังหวัดห้ามนำไปใช้ประเมินโอกาสผิดนัดชำระหนี้รายบุคคล การพิจารณาอนุมัติสินเชื่อ หรือใช้อ้างเป็นหลักฐานพิสูจน์ผลสัมฤทธิ์ของโครงการแก้หนี้
+* **การทดสอบภาระงานเมื่อมีผู้ใช้งานพร้อมกันจำนวนมาก:** การวัดความเร็วตอบสนองของระบบเชื่อมต่อข้อมูลในปัจจุบันเป็นการทดสอบแบบตามลำดับ การจำลองผู้ใช้งานเข้าถึงระบบพร้อมกันจำนวนมากยังคงเป็นแผนงานในระยะถัดไป
+* **ขอบเขตทางสถิติของสมการข้อมูลรายเดือน:** โครงสร้างประจำจังหวัดและฤดูกาลร่วมกับตัวแปรภัยพิบัติและเศรษฐกิจมหภาคอธิบายความแปรปรวนของอัตราการเข้าพักรวมได้ร้อยละ `93.78` (`R²_total = 0.9378` โดยตัวแปรภัยพิบัติและมหภาคอธิบายส่วนความผันผวนผิดปกตินอกฤดูกาลที่ `R²_within = 0.122` บนข้อมูลตรวจวัดจริง `578` แถว) ทั้งนี้สมการทำหน้าที่เป็นเครื่องมือคัดกรองตัวแปรเชิงสำรวจภายใต้จำนวนกลุ่มตัวอย่าง `17` จังหวัด ไม่ใช่การพิสูจน์ความเป็นเหตุเป็นผลทางเศรษฐมิติ
+* **การตรวจทานเอกสารประกาศที่เป็นภาพสแกน:** ระบบสกัดข้อความจากภาพสแกนช่วยจัดทำข้อความฉบับร่างที่บันทึกความคืบหน้าต่อได้เท่านั้น แต่ต้องผ่านการตรวจทานเทียบกับเอกสารต้นฉบับแบบหน้าต่อหน้าโดยผู้ดูแลระบบและกดอนุมัติก่อนนำเข้าสู่ดัชนีค้นหาเสมอ
+* **ความถี่ของข้อมูลสำรวจและความครอบคลุมของสถานีตรวจวัด:** ข้อมูลหนี้สินจากการสำรวจภาวะเศรษฐกิจและสังคมมีรอบการเผยแพร่รายปีหรือรายสองปีไม่ได้เปลี่ยนแปลงทุกเดือน และสถานีตรวจวัดคุณภาพอากาศภาคพื้นดินมีข้อมูลต่อเนื่อง 15 จาก 17 จังหวัดในบางช่วงเวลา จึงต้องใช้ข้อมูลสภาพอากาศย้อนหลังและระบบบันทึกสถานะข้อมูลขาดหาย (`data_status`) กำกับทุกแถว

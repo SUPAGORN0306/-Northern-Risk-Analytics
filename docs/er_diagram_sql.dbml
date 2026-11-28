@@ -1,0 +1,288 @@
+// รหัสแผนภาพความสัมพันธ์ของฐานข้อมูลตามชื่อตารางจริงใน PostgreSQL พร้อมคำอธิบายภาษาไทยไม่ทับศัพท์
+// สำหรับนำไปวางใน https://dbdiagram.io/d
+
+Project NorthRisk_Analytics {
+  database_type: 'PostgreSQL'
+  Note: 'ระบบวางแผนแก้หนี้และวิเคราะห์ความเสี่ยงเศรษฐกิจ 17 จังหวัดภาคเหนือ (คลังข้อมูล 3 ชั้น รวม 17 ตาราง)'
+}
+
+TableGroup "ชั้นข้อมูลดิบ" {
+  bronze.air4thai_raw
+  bronze.news_raw
+  bronze.provincial_stats_raw
+  bronze.bot_docs_raw
+}
+
+Table bronze.air4thai_raw [note: 'ข้อมูลดิบคุณภาพอากาศรายชั่วโมงจากกรมควบคุมมลพิษ'] {
+  id bigserial [pk, note: 'รหัสลำดับข้อมูล']
+  station_id text [not null, note: 'รหัสสถานีตรวจวัด']
+  province_raw text [note: 'ชื่อจังหวัดตามแหล่งต้นทาง']
+  recorded_at timestamptz [not null, note: 'วันเวลาที่สถานีตรวจวัดบันทึกค่า']
+  pm25_raw float8 [note: 'ค่าฝุ่นละอองขนาดไม่เกิน 2.5 ไมครอนก่อนคัดกรอง']
+  aqi_raw integer [note: 'ค่าดัชนีคุณภาพอากาศก่อนคัดกรอง']
+  raw_payload jsonb [not null, note: 'ข้อมูลต้นฉบับทั้งหมด']
+  content_sha256 char(64) [unique, not null, note: 'รหัสป้องกันการนำเข้าข้อมูลซ้ำ']
+  fetched_at timestamptz [not null, note: 'วันเวลาที่ดึงข้อมูล']
+}
+
+Table bronze.news_raw [note: 'ข้อมูลดิบข่าวสารรายวัน'] {
+  id bigserial [pk, note: 'รหัสลำดับข่าวดิบ']
+  source_name text [not null, note: 'ชื่อสำนักข่าว']
+  source_url text [not null, note: 'ที่อยู่เว็บต้นทาง']
+  title text [not null, note: 'พาดหัวข่าว']
+  published_at timestamptz [note: 'วันเวลาที่เผยแพร่ข่าว']
+  raw_text text [not null, note: 'เนื้อหาข่าวต้นฉบับ']
+  content_sha256 char(64) [unique, not null, note: 'รหัสป้องกันการนำเข้าข่าวซ้ำ']
+  fetched_at timestamptz [not null, note: 'วันเวลาที่ดึงข้อมูล']
+}
+
+Table bronze.provincial_stats_raw [note: 'ข้อมูลดิบสถิติรายจังหวัดทุกฉบับ'] {
+  id bigserial [pk, note: 'รหัสลำดับสถิติดิบ']
+  dataset_name text [not null, note: 'ชื่อชุดข้อมูล']
+  source_org text [not null, note: 'หน่วยงานเจ้าของข้อมูล']
+  source_file text [not null, note: 'ชื่อไฟล์ต้นทาง']
+  period_date date [not null, note: 'งวดวันที่ของข้อมูล']
+  province_raw text [note: 'ชื่อจังหวัดต้นทาง']
+  metric_name text [not null, note: 'ชื่อตัวชี้วัด']
+  metric_value float8 [note: 'ค่าตัวชี้วัด']
+  raw_row jsonb [not null, note: 'ข้อมูลแถวต้นฉบับ']
+  content_sha256 char(64) [unique, not null, note: 'รหัสป้องกันการนำเข้าข้อมูลซ้ำ']
+  fetched_at timestamptz [not null, note: 'วันเวลาที่ดึงข้อมูล']
+}
+
+Table bronze.bot_docs_raw [note: 'ข้อมูลดิบรายหน้าจากเอกสารประกาศธนาคารแห่งประเทศไทย 11 ฉบับ'] {
+  id bigserial [pk, note: 'รหัสลำดับหน้าเอกสาร']
+  doc_title text [not null, note: 'ชื่อเอกสารประกาศ']
+  doc_url text [note: 'ที่อยู่เว็บเอกสาร']
+  page_num integer [not null, note: 'เลขหน้าเอกสาร']
+  raw_text text [not null, note: 'ข้อความดิบในหน้าเอกสาร']
+  file_sha256 char(64) [not null, note: 'รหัสตรวจสอบความเปลี่ยนแปลงของไฟล์']
+  extraction_method text [not null, note: 'วิธีการสกัดข้อความ']
+  ocr_reviewed_by text [note: 'ผู้ตรวจทานความถูกต้องข้อความ']
+  ocr_reviewed_at timestamptz [note: 'วันเวลาที่ตรวจทานข้อความ']
+  fetched_at timestamptz [not null, note: 'วันเวลาที่ดึงข้อมูล']
+}
+
+TableGroup "ชั้นข้อมูลคัดกรอง" {
+  silver.dim_provinces
+  silver.air_daily
+  silver.news_events
+  silver.provincial_stats_resolved
+  silver.policy_chunks
+  silver.quarantine
+}
+
+Table silver.dim_provinces [note: 'ตารางมิติอ้างอิง 17 จังหวัดภาคเหนือ'] {
+  province_code char(2) [pk, note: 'รหัสจังหวัด 2 ตัวอักษร']
+  name_th text [unique, not null, note: 'ชื่อจังหวัดภาษาไทย']
+  name_en text [unique, not null, note: 'ชื่อจังหวัดภาษาอังกฤษ']
+  subregion text [not null, note: 'กลุ่มภูมิภาคย่อย (ภาคเหนือตอนบน 9 จังหวัด และภาคเหนือตอนล่าง 8 จังหวัด)']
+  lat float8 [not null, note: 'พิกัดละติจูด']
+  lon float8 [not null, note: 'พิกัดลองจิจูด']
+}
+
+Table silver.air_daily [note: 'ข้อมูลคุณภาพอากาศรายวันรายจังหวัด'] {
+  province_code char(2) [pk, not null, note: 'รหัสจังหวัด']
+  obs_date date [pk, not null, note: 'วันที่ตรวจวัด']
+  pm25_mean float8 [note: 'ค่าฝุ่นละอองเฉลี่ยรายวัน']
+  pm25_max float8 [note: 'ค่าฝุ่นละอองสูงสุดรายวัน']
+  station_count integer [not null, note: 'จำนวนสถานีที่รายงานผล']
+  exceeds_37_5 boolean [not null, note: 'สถานะเกินเกณฑ์เฝ้าระวัง 37.5']
+  exceeds_75_0 boolean [not null, note: 'สถานะเกินเกณฑ์วิกฤต 75.0']
+  updated_at timestamptz [not null, note: 'วันเวลาที่ปรับปรุงข้อมูล']
+}
+
+Table silver.news_events [note: 'เหตุการณ์ข่าวเศรษฐกิจและภัยพิบัติที่ยืนยันข้อความอ้างอิงแล้ว (244 รายการ)'] {
+  event_id bigserial [pk, note: 'รหัสเหตุการณ์ข่าว']
+  news_id bigint [unique, not null, note: 'รหัสอ้างอิงข่าวดิบ']
+  province_code char(2) [not null, note: 'รหัสจังหวัด']
+  event_date date [not null, note: 'วันที่เกิดเหตุการณ์']
+  sector text [not null, note: 'หมวดภาคธุรกิจที่ได้รับผลกระทบ']
+  shock_type text [not null, note: 'ประเภทแรงกดดันหรือภัยพิบัติ']
+  severity_score smallint [not null, note: 'ระดับความรุนแรง 1 ถึง 5']
+  evidence_quote text [not null, note: 'ข้อความอ้างอิงตรงตามข่าวต้นฉบับ']
+  confidence float8 [not null, note: 'ระดับความเชื่อมั่นของการสกัดข้อมูล']
+  model_name text [not null, note: 'ชื่อแบบจำลองที่ใช้สกัดข้อมูล']
+  extracted_at timestamptz [not null, note: 'วันเวลาที่สกัดข้อมูล']
+}
+
+Table silver.provincial_stats_resolved [note: 'ข้อมูลสถิติรายจังหวัดที่ยุบรวมฉบับแก้ไขล่าสุดแล้ว (8,908 รายการ)'] {
+  dataset_name text [pk, not null, note: 'ชื่อชุดข้อมูล']
+  province_code char(2) [pk, not null, note: 'รหัสจังหวัด']
+  period_date date [pk, not null, note: 'งวดวันที่ของข้อมูล']
+  metric_name text [pk, not null, note: 'ชื่อตัวชี้วัด']
+  metric_value float8 [note: 'ค่าตัวชี้วัดฉบับล่าสุด']
+  source_bronze_id bigint [note: 'รหัสอ้างอิงแถวข้อมูลดิบ']
+  revision_count integer [not null, note: 'จำนวนครั้งที่มีการปรับปรุงข้อมูล']
+  has_conflict boolean [not null, note: 'สถานะพบค่าขัดแย้งระหว่างฉบับ']
+  resolved_at timestamptz [not null, note: 'วันเวลาที่ยุบรวมข้อมูล']
+}
+
+Table silver.policy_chunks [note: 'ชิ้นข้อความมาตรการช่วยเหลือทางการเงิน (430 ชิ้นจาก 11 เอกสาร)'] {
+  chunk_id bigserial [pk, note: 'รหัสชิ้นข้อความ']
+  doc_id text [note: 'รหัสอ้างอิงเอกสาร']
+  doc_title text [not null, note: 'ชื่อเอกสารประกาศ']
+  doc_url text [note: 'ที่อยู่เว็บเอกสาร']
+  doc_version text [not null, note: 'รุ่นของเอกสาร']
+  page_num integer [not null, note: 'เลขหน้าเอกสาร']
+  chunk_index integer [not null, note: 'ลำดับชิ้นข้อความในหน้า']
+  chunk_text text [not null, note: 'เนื้อหาชิ้นข้อความ']
+  embedding vector_768 [note: 'ชุดตัวเลขแทนความหมาย 768 มิติ']
+  content_sha256 char(64) [unique, not null, note: 'รหัสป้องกันข้อมูลซ้ำ']
+  effective_from date [note: 'วันที่เริ่มมีผลบังคับใช้']
+  effective_to date [note: 'วันที่สิ้นสุดผลบังคับใช้']
+  is_active boolean [not null, note: 'สถานะเปิดรับสมัครปัจจุบัน']
+  extraction_method text [not null, note: 'วิธีการสกัดข้อความ']
+  ocr_reviewed_by text [note: 'ผู้ตรวจทานความถูกต้องข้อความ']
+  created_at timestamptz [not null, note: 'วันเวลาที่สร้างข้อมูล']
+}
+
+Table silver.quarantine [note: 'ตารางกักกันข้อมูลที่ไม่ผ่านเกณฑ์คุณภาพ (155 รายการ)'] {
+  id bigserial [pk, note: 'รหัสรายการกักกัน']
+  source_table text [not null, note: 'ชื่อตารางต้นทาง']
+  source_record_id text [not null, note: 'รหัสแถวข้อมูลต้นทาง']
+  error_reason text [not null, note: 'สาเหตุที่ไม่ผ่านเกณฑ์คุณภาพ']
+  raw_payload jsonb [not null, note: 'ข้อมูลดิบที่ถูกกักกัน']
+  quarantined_at timestamptz [not null, note: 'วันเวลาที่กักกันข้อมูล']
+}
+
+TableGroup "ชั้นข้อมูลพร้อมวิเคราะห์" {
+  gold.feature_screening_results
+  gold.province_monthly_panel
+  gold.province_clusters
+  gold.cluster_run_history
+  gold.relief_query_logs
+  gold.chat_feedback
+  gold.pipeline_eval_runs
+}
+
+Table gold.feature_screening_results [note: 'ผลการคัดกรองตัวแปรทางสถิติ (68 แถวต่อรอบ)'] {
+  screening_id bigserial [pk, note: 'รหัสผลการคัดกรอง']
+  run_id text [note: 'รหัสรอบการประมวลผล']
+  feature_spec_version text [note: 'รุ่นข้อกำหนดตัวแปร']
+  data_cutoff date [note: 'วันสิ้นสุดช่วงข้อมูลที่ใช้']
+  feature_name text [not null, note: 'ชื่อตัวแปรอิสระ']
+  dataset_name text [not null, note: 'ชื่อชุดข้อมูลต้นทาง']
+  target_name text [not null, note: 'ชื่อตัวแปรตามภาคการท่องเที่ยว']
+  best_lag_months smallint [not null, note: 'ระยะเวลาเหลื่อมเดือนที่เหมาะสมที่สุด']
+  pearson_r float8 [note: 'ค่าสหสัมพันธ์เชิงเส้น']
+  spearman_r float8 [note: 'ค่าสหสัมพันธ์แบบลำดับที่']
+  p_value float8 [note: 'ค่านัยสำคัญทางสถิติปกติ']
+  p_block_perm float8 [note: 'ค่านัยสำคัญจากการสลับบล็อกหมุนเวียน']
+  vif_score float8 [note: 'ค่าปัจจัยขยายความแปรปรวน']
+  missing_pct float8 [note: 'ร้อยละของข้อมูลที่สูญหาย']
+  is_selected boolean [not null, note: 'ผลการได้รับคัดเลือก']
+  decision_reason text [not null, note: 'เหตุผลประกอบการคัดเลือก']
+  screened_at timestamptz [not null, note: 'วันเวลาที่คัดกรองตัวแปร']
+}
+
+Table gold.province_monthly_panel [note: 'ข้อมูลรายเดือนระดับจังหวัดสำหรับวิเคราะห์ (595 แถว = 17 จังหวัด คูณ 35 เดือน)'] {
+  province_code char(2) [pk, not null, note: 'รหัสจังหวัด']
+  month_date date [pk, not null, note: 'งวดเดือนและปี']
+  run_id text [note: 'รหัสรอบการประมวลผล']
+  feature_spec_version text [note: 'รุ่นข้อกำหนดตัวแปร']
+  data_cutoff date [note: 'วันสิ้นสุดช่วงข้อมูลที่ใช้']
+  occupancy_rate float8 [note: 'อัตราการเข้าพักแรม']
+  occupancy_deseason float8 [note: 'อัตราการเข้าพักที่ขจัดฤดูกาลแล้ว']
+  occupancy_yoy_diff float8 [note: 'ผลต่างอัตราการเข้าพักเทียบปีก่อน']
+  revenue_total_mthb float8 [note: 'รายได้จากการท่องเที่ยวรวมล้านบาท']
+  revenue_deseason_pct float8 [note: 'อัตราเปลี่ยนแปลงรายได้ท่องเที่ยวที่ขจัดฤดูกาล']
+  revenue_yoy_pct float8 [note: 'อัตราเปลี่ยนแปลงรายได้ท่องเที่ยวเทียบปีก่อน']
+  visitors_total float8 [note: 'จำนวนผู้เยี่ยมเยือนทั้งหมด']
+  visitors_yoy_pct float8 [note: 'อัตราเปลี่ยนแปลงผู้เยี่ยมเยือนเทียบปีก่อน']
+  foreign_visitor_share float8 [note: 'สัดส่วนผู้เยี่ยมเยือนชาวต่างชาติ']
+  pm25_mean float8 [note: 'ค่าฝุ่นละอองเฉลี่ยรายเดือน']
+  pm25_days_over_37_5 float8 [note: 'จำนวนวันที่ฝุ่นเกินเกณฑ์เฝ้าระวัง']
+  pm25_days_over_75_0 float8 [note: 'จำนวนวันที่ฝุ่นเกินเกณฑ์วิกฤต']
+  pm25_z_prov float8 [note: 'คะแนนมาตรฐานค่าฝุ่นรายจังหวัด']
+  rainfall_sum_mm float8 [note: 'ปริมาณฝนสะสมรายเดือนมิลลิเมตร']
+  rainfall_excess_mm float8 [note: 'ปริมาณฝนส่วนเกินจากค่าปกติ']
+  heavy_rain_days float8 [note: 'จำนวนวันฝนตกหนัก']
+  th_cpi_yoy_pct float8 [note: 'อัตราเงินเฟ้อทั่วไปเทียบปีก่อน']
+  oil_brent_yoy_pct float8 [note: 'อัตราเปลี่ยนแปลงราคาน้ำมันดิบเทียบปีก่อน']
+  usdthb_yoy_pct float8 [note: 'อัตราเปลี่ยนแปลงค่าเงินบาทเทียบปีก่อน']
+  flood_shock_subidx float8 [note: 'ดัชนีย่อยแรงกดดันจากอุทกภัย']
+  haze_shock_subidx float8 [note: 'ดัชนีย่อยแรงกดดันจากฝุ่นควัน']
+  physical_hazard_subidx float8 [note: 'ดัชนีย่อยภัยพิบัติทางกายภาพรวม']
+  macro_pressure_subidx float8 [note: 'ดัชนีย่อยแรงกดดันเศรษฐกิจมหภาค']
+  composite_shock_idx float8 [note: 'ดัชนีแรงกดดันเศรษฐกิจและภัยพิบัติรวม']
+  hazard_data_coverage_pct float8 [note: 'ร้อยละความครบถ้วนของข้อมูลภัยพิบัติ']
+  shock_driver text [note: 'ปัจจัยหลักที่ขับเคลื่อนแรงกดดัน']
+  shock_band text [note: 'ระดับชั้นความรุนแรงของแรงกดดัน']
+  data_status text [not null, note: 'สถานะความสมบูรณ์ของแถวข้อมูล']
+  metric_status jsonb [not null, note: 'สถานะความสมบูรณ์รายตัวชี้วัด']
+  target_metrics jsonb [not null, note: 'กลุ่มตัวชี้วัดเป้าหมายรูปแบบยืดหยุ่น']
+  selected_features jsonb [not null, note: 'กลุ่มตัวแปรคัดเลือกรูปแบบยืดหยุ่น']
+  updated_at timestamptz [not null, note: 'วันเวลาที่ปรับปรุงข้อมูล']
+}
+
+Table gold.province_clusters [note: 'ผลการจัดกลุ่ม 17 จังหวัดปัจจุบันที่แสดงบนหน้าเว็บ'] {
+  province_code char(2) [pk, not null, note: 'รหัสจังหวัด']
+  run_id text [note: 'รหัสรอบการประมวลผล']
+  feature_spec_version text [note: 'รุ่นข้อกำหนดตัวแปร']
+  data_cutoff date [note: 'วันสิ้นสุดช่วงข้อมูลที่ใช้']
+  model_used text [not null, note: 'วิธีทางสถิติที่ใช้จัดกลุ่ม']
+  cluster_id smallint [not null, note: 'หมายเลขกลุ่มจังหวัด']
+  cluster_label text [not null, note: 'ชื่อกลุ่มความเปราะบางของจังหวัด']
+  shock_intensity float8 [not null, note: 'คะแนนความรุนแรงของแรงกดดัน']
+  exposure_score float8 [not null, note: 'คะแนนความเปราะบางเชิงโครงสร้าง']
+  silhouette_score float8 [note: 'ค่าสัมประสิทธิ์ความแยกชัดของกลุ่ม']
+  recommended_policy text [not null, note: 'ข้อเสนอแนะแนวทางเชิงนโยบาย']
+  computed_at timestamptz [not null, note: 'วันเวลาที่คำนวณผล']
+}
+
+Table gold.cluster_run_history [note: 'ประวัติผลการจัดกลุ่มจังหวัดย้อนหลังทุกรอบ'] {
+  run_id text [pk, not null, note: 'รหัสรอบการประมวลผล']
+  province_code char(2) [pk, not null, note: 'รหัสจังหวัด']
+  model_used text [not null, note: 'วิธีทางสถิติที่ใช้จัดกลุ่ม']
+  feature_spec_version text [not null, note: 'รุ่นข้อกำหนดตัวแปร']
+  git_commit text [note: 'รหัสอ้างอิงรุ่นของรหัสคำสั่ง']
+  data_cutoff date [note: 'วันสิ้นสุดช่วงข้อมูลที่ใช้']
+  cluster_id smallint [not null, note: 'หมายเลขกลุ่มจังหวัด']
+  cluster_label text [not null, note: 'ชื่อกลุ่มความเปราะบางของจังหวัด']
+  shock_intensity float8 [not null, note: 'คะแนนความรุนแรงของแรงกดดัน']
+  exposure_score float8 [not null, note: 'คะแนนความเปราะบางเชิงโครงสร้าง']
+  silhouette_score float8 [note: 'ค่าสัมประสิทธิ์ความแยกชัดของกลุ่ม']
+  computed_at timestamptz [not null, note: 'วันเวลาที่คำนวณผล']
+}
+
+Table gold.relief_query_logs [note: 'บันทึกสถิติการจำลองภาระหนี้แบบไม่ระบุตัวตน'] {
+  log_id bigserial [pk, note: 'รหัสบันทึกสถิติ']
+  province_code char(2) [note: 'รหัสจังหวัด']
+  business_type text [not null, note: 'ประเภทกิจการของผู้ใช้']
+  impact_tags text_array [not null, note: 'รายการผลกระทบที่เลือก']
+  dsr_band text [not null, note: 'ช่วงระดับภาระหนี้ต่อรายได้']
+  matched_program text [note: 'โครงการช่วยเหลือที่ตรงเงื่อนไข']
+  was_refused boolean [not null, note: 'สถานะการปฏิเสธคำขอที่ผิดเงื่อนไข']
+  created_at timestamptz [not null, note: 'วันเวลาที่บันทึก']
+}
+
+Table gold.chat_feedback [note: 'บันทึกผลประเมินความพึงพอใจต่อผู้ช่วยตอบคำถามแบบไม่ระบุตัวตน'] {
+  feedback_id bigserial [pk, note: 'รหัสผลประเมินคำตอบ']
+  rating text [not null, note: 'ระดับความพึงพอใจต่อคำตอบ']
+  reason_tag text [note: 'หมวดเหตุผลประกอบ']
+  language text [not null, note: 'ภาษาที่ใช้งาน']
+  model_used text [note: 'ชื่อแบบจำลองภาษาที่ใช้ตอบ']
+  top_vector_sim float8 [note: 'ค่าความคล้ายคลึงสูงสุดของเอกสารที่ดึงมา']
+  was_refused boolean [not null, note: 'สถานะการปฏิเสธคำถามนอกขอบเขต']
+  created_at timestamptz [not null, note: 'วันเวลาที่ประเมิน']
+}
+
+Table gold.pipeline_eval_runs [note: 'บันทึกผลการประเมินคุณภาพระบบ'] {
+  run_id bigserial [pk, note: 'รหัสรอบการประเมินระบบ']
+  run_type text [not null, note: 'ประเภทการรันประเมินผล']
+  metrics_json jsonb [not null, note: 'ผลลัพธ์ตัวชี้วัดคุณภาพทั้งหมด']
+  token_count integer [note: 'จำนวนหน่วยคำที่ใช้ประมวลผล']
+  estimated_cost_thb float8 [note: 'ประมาณการค่าใช้จ่ายเป็นเงินบาท']
+  ran_at timestamptz [not null, note: 'วันเวลาที่รันประเมินผล']
+}
+
+Ref: silver.air_daily.province_code > silver.dim_provinces.province_code
+Ref: silver.news_events.province_code > silver.dim_provinces.province_code
+Ref: silver.news_events.news_id - bronze.news_raw.id [delete: cascade]
+Ref: silver.provincial_stats_resolved.province_code > silver.dim_provinces.province_code
+Ref: silver.provincial_stats_resolved.source_bronze_id > bronze.provincial_stats_raw.id
+Ref: gold.province_monthly_panel.province_code > silver.dim_provinces.province_code
+Ref: gold.province_clusters.province_code - silver.dim_provinces.province_code
+Ref: gold.cluster_run_history.province_code > silver.dim_provinces.province_code
+Ref: gold.relief_query_logs.province_code > silver.dim_provinces.province_code

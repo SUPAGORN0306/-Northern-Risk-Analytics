@@ -727,3 +727,33 @@ def test_circular_block_permutation_uses_each_observation_once() -> None:
     values = np.arange(11, dtype=float)
     permuted = _circular_block_permutation(values, 3, np.random.default_rng(42))
     assert sorted(permuted.tolist()) == values.tolist()
+
+
+def test_cluster_labeling_is_unified_and_data_driven_across_k() -> None:
+    """Batch clustering and interactive staff lab must share one data-driven centroid naming engine."""
+    import pandas as pd
+    from src.analytics import clustering, vulnerability_lab
+
+    assert vulnerability_lab.describe_cluster_profile is clustering.describe_cluster_profile
+
+    overall = pd.DataFrame([
+        {"province_code": "CM", "avg_occupancy_rate": 70.0, "occupancy_volatility": 12.0, "foreign_visitor_share": 18.0, "annual_pm25_days_over_37_5": 28.0, "max_monthly_rainfall_mm": 620.0, "debt_to_annual_income_all": 0.45, "debt_to_annual_income_sme": 0.40, "expense_to_income_pct_sme": 75.0, "recent_news_shock_score": 15.0},
+        {"province_code": "PL", "avg_occupancy_rate": 52.0, "occupancy_volatility": 4.0, "foreign_visitor_share": 1.0, "annual_pm25_days_over_37_5": 42.0, "max_monthly_rainfall_mm": 280.0, "debt_to_annual_income_all": 0.88, "debt_to_annual_income_sme": 1.45, "expense_to_income_pct_sme": 95.0, "recent_news_shock_score": 5.0},
+        {"province_code": "LP", "avg_occupancy_rate": 60.0, "occupancy_volatility": 9.0, "foreign_visitor_share": 2.0, "annual_pm25_days_over_37_5": 20.0, "max_monthly_rainfall_mm": 300.0, "debt_to_annual_income_all": 0.50, "debt_to_annual_income_sme": 0.45, "expense_to_income_pct_sme": 72.0, "recent_news_shock_score": 0.0},
+        {"province_code": "NS", "avg_occupancy_rate": 48.0, "occupancy_volatility": 3.5, "foreign_visitor_share": 0.5, "annual_pm25_days_over_37_5": 33.0, "max_monthly_rainfall_mm": 250.0, "debt_to_annual_income_all": 0.62, "debt_to_annual_income_sme": 0.52, "expense_to_income_pct_sme": 78.0, "recent_news_shock_score": 0.0},
+        {"province_code": "CR", "avg_occupancy_rate": 55.0, "occupancy_volatility": 6.0, "foreign_visitor_share": 5.0, "annual_pm25_days_over_37_5": 35.0, "max_monthly_rainfall_mm": 700.0, "debt_to_annual_income_all": 0.35, "debt_to_annual_income_sme": 0.30, "expense_to_income_pct_sme": 70.0, "recent_news_shock_score": 45.0},
+    ])
+
+    used: set[str] = set()
+    labels_en: list[str] = []
+    # Reverse cluster indices (5 down to 1) to prove naming comes from centroid metrics, not index order
+    for cid, idx in zip((5, 4, 3, 2, 1), range(5)):
+        sub = overall.iloc[[idx]]
+        prof = clustering.describe_cluster_profile(sub, overall, cid, used)
+        used.add(prof["label_en"])
+        labels_en.append(prof["label_en"])
+        assert prof["label_th"] and prof["policy_th"] and prof["policy_en"]
+
+    assert labels_en[0] == "International Tourism Hub"
+    assert labels_en[1] == "High Debt Chronic Haze Belt"
+    assert len(set(labels_en)) == 5

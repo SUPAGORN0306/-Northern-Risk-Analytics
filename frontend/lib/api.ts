@@ -75,6 +75,9 @@ export type ProvinceOutlookItem = {
   recent_news_count?: number
   max_news_severity?: number
   business_segments?: BusinessSegmentSensitivity[]
+  mc_var95_drop_pct?: number | null
+  mc_deficit_ratio_pct?: number | null
+  mc_var95_shortfall_mthb?: number | null
 }
 
 export type RegionalTimeseriesPoint = {

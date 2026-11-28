@@ -52,7 +52,7 @@ import {
   formatRatePct,
   type DebtStatusKey,
 } from "@/lib/financial-dossier"
-import { fullCalendarMonth, joinNaturalList, useAppState } from "@/lib/i18n"
+import { fullCalendarMonth, joinNaturalList, translateClusterLabel, useAppState } from "@/lib/i18n"
 import { policyProgramsFor } from "@/lib/policy-catalog"
 
 const FALLBACK_PROVINCES = [
@@ -752,15 +752,24 @@ export function Pricing({ provinces }: { provinces: ProvinceOutlookItem[] }) {
 
     const hasWaterAlert = Boolean(selectedProvData?.has_active_water_pollution)
     const hasShockAlert = Boolean(selectedProvData?.has_active_external_shock)
-    const suggestedDropPct = isSme
-      ? dropFromPeakPct > 0
-        ? Math.min(40, Math.max(20, Math.round(dropFromPeakPct * 0.65)))
+    const mcRawDrop = selectedProvData?.mc_var95_drop_pct
+    const hasMonteCarloDrop = typeof mcRawDrop === "number" && Number.isFinite(mcRawDrop) && mcRawDrop > 0
+    const suggestedDropPct = hasMonteCarloDrop
+      ? isSme
+        ? Math.min(45, Math.max(15, Math.round(mcRawDrop)))
+        : Math.min(35, Math.max(15, Math.round(mcRawDrop * 0.8)))
+      : isSme
+        ? dropFromPeakPct > 0
+          ? Math.min(40, Math.max(20, Math.round(dropFromPeakPct * 0.65)))
+          : hasShockAlert
+            ? 30
+            : 25
         : hasShockAlert
-          ? 30
-          : 25
-      : hasShockAlert
-        ? 25
-        : 20
+          ? 25
+          : 20
+    const clusterLabelText = selectedProvData?.cluster_label
+      ? translateClusterLabel(selectedProvData.cluster_label, lang)
+      : ""
 
     const safeSeasonalCap =
       diagnostic && diagnostic.monthlyRevenue > 0
@@ -820,8 +829,15 @@ export function Pricing({ provinces }: { provinces: ProvinceOutlookItem[] }) {
       hasActiveAlert: hasWaterAlert || hasShockAlert,
       tierShortTh: tierTh,
       tierShortEn: tierEn,
+      hasMonteCarloDrop,
+      clusterLabelText,
     }
   }, [provinceDetail, selectedProvinceCode, selectedProvData, selectedProvName, isSme, diagnostic, lang])
+
+  // Automatically sync Stress Test drop percentage with the selected province's empirical seasonal/shock risk preset
+  useEffect(() => {
+    setStressDropPct(provincialAdvisory.suggestedDropPct)
+  }, [selectedProvinceCode, provincialAdvisory.suggestedDropPct])
 
   const scenarioRows = useMemo(() => {
     if (!diagnostic || numDebt <= 0) return []
@@ -2305,6 +2321,98 @@ export function Pricing({ provinces }: { provinces: ProvinceOutlookItem[] }) {
                     </div>
                   </div>
                 )}
+
+                {/* Direct Provincial Risk & Personal Stress-Test Bridge Card (Visible by default) */}
+                <div className="mt-4 rounded-2xl border border-sky-700/25 bg-sky-500/5 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <MapPin aria-hidden="true" className="size-3.5 shrink-0 text-sky-700" />
+                      {lang === "th"
+                        ? `การเชื่อมโยงความเสี่ยงจังหวัด${selectedProvName} กับแผนสำรองเงินของคุณ (จำลองรายได้ลด -${stressDropPct}%)`
+                        : `${selectedProvName} Seasonal & Hazard Stress Test (-${stressDropPct}% Income Scenario)`}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {Array.from(new Set([provincialAdvisory.suggestedDropPct, 20, 30, 40]))
+                        .sort((a, b) => a - b)
+                        .map((drop) => (
+                          <button
+                            key={drop}
+                            type="button"
+                            onClick={() => setStressDropPct(drop)}
+                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium transition-colors ${
+                              stressDropPct === drop
+                                ? "bg-foreground text-background"
+                                : "border border-border bg-background text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            -{drop}%
+                            {drop === provincialAdvisory.suggestedDropPct
+                              ? lang === "th"
+                                ? " (ค่าจังหวัด)"
+                                : " (Prov.)"
+                              : ""}
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+                    {provincialAdvisory.clusterLabelText ? (
+                      <span className="mr-1.5 inline-block rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-medium text-foreground">
+                        {provincialAdvisory.clusterLabelText}
+                      </span>
+                    ) : null}
+                    {lang === "th" ? provincialAdvisory.summaryTh : provincialAdvisory.summaryEn}
+                    {provincialAdvisory.hasMonteCarloDrop
+                      ? lang === "th"
+                        ? ` · เกณฑ์จำลอง -${provincialAdvisory.suggestedDropPct}% อ้างอิงจากการจำลองความเสี่ยงรายได้ 3 เดือนของจังหวัดนี้ (ไม่ใช้ตัดสินสิทธิหรือโอกาสผิดนัดรายบุคคล)`
+                        : ` · Suggested -${provincialAdvisory.suggestedDropPct}% scenario derived from this province's 3-month Monte Carlo revenue downside simulation (not an individual credit assessment).`
+                      : ""}
+                  </p>
+                  <div className="mt-2.5 grid gap-2 text-xs sm:grid-cols-3">
+                    <div className="rounded-xl border border-border/70 bg-background px-3 py-2">
+                      <p className="text-[10px] text-muted-foreground">
+                        {lang === "th" ? `รายรับเมื่อหดตัว -${stressDropPct}%` : `Revenue at -${stressDropPct}%`}
+                      </p>
+                      <p className="mt-0.5 font-semibold tabular-nums text-foreground">
+                        {diagnostic.stressedRevenue.toLocaleString()} {lang === "th" ? "บาท/เดือน" : "THB/mo"}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-border/70 bg-background px-3 py-2">
+                      <p className="text-[10px] text-muted-foreground">
+                        {lang === "th" ? "เงินเหลือหลังจ่ายหนี้ในเดือนวิกฤต" : "Net Cash in Stress Month"}
+                      </p>
+                      <p
+                        className={`mt-0.5 font-semibold tabular-nums ${
+                          diagnostic.stressedNetMonthlyCashflow < 0 ? "text-red-700" : "text-teal-700"
+                        }`}
+                      >
+                        {diagnostic.stressedNetMonthlyCashflow >= 0
+                          ? `+${Math.round(diagnostic.stressedNetMonthlyCashflow).toLocaleString()} ${lang === "th" ? "บาท/เดือน" : "THB/mo"}`
+                          : lang === "th"
+                            ? `ขาดอีก ${Math.abs(Math.round(diagnostic.stressedNetMonthlyCashflow)).toLocaleString()} บาท/เดือน`
+                            : `-${Math.abs(Math.round(diagnostic.stressedNetMonthlyCashflow)).toLocaleString()} THB/mo`}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-border/70 bg-background px-3 py-2">
+                      <p className="text-[10px] text-muted-foreground">
+                        {lang === "th" ? "เงินสำรองช่วยประคองช่วงวิกฤตได้" : "Reserve Buffer in Stress"}
+                      </p>
+                      <p className="mt-0.5 font-semibold tabular-nums text-foreground">
+                        {diagnostic.stressedNetMonthlyCashflow < 0
+                          ? diagnostic.stressedRunwayMonths != null && numReserve > 0
+                            ? lang === "th"
+                              ? `${diagnostic.stressedRunwayMonths} เดือน`
+                              : `${diagnostic.stressedRunwayMonths} mos`
+                            : lang === "th"
+                              ? "ควรสำรองเงินสดเพิ่มหรือเจรจาลดค่างวด"
+                              : "Build reserve or restructure early"
+                          : lang === "th"
+                            ? "รายรับยังพอจ่ายโดยไม่ดึงเงินสำรอง"
+                            : "Covered without drawing reserve"}
+                      </p>
+                    </div>
+                  </div>
+                </div>
 
                 {/* Single Clean Toggle for Detailed Banking Numbers, Stress Test, Charts & Policy Docs */}
                 <button

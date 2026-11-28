@@ -439,6 +439,17 @@ def _run_controlled_panel_ols(
     dof_denom = max(n_obs - k_slopes - n_groups, 1)
     adj_r2_within = 1.0 - (1.0 - r2_within) * max(n_obs - n_groups, 1) / dof_denom
 
+    # Also compute total occupancy variance explained when combining province-month seasonal baseline + shock terms
+    r2_seasonal_baseline = None
+    r2_total_occupancy = None
+    if "occupancy_rate" in df.columns and target_col == "occupancy_deseason":
+        raw_occ = df.loc[reg_df.index, "occupancy_rate"].dropna()
+        if len(raw_occ) == len(reg_df):
+            ss_raw_tot = float(np.sum((raw_occ.to_numpy(dtype=float) - float(raw_occ.mean())) ** 2))
+            if ss_raw_tot > 0:
+                r2_seasonal_baseline = round(max(0.0, 1.0 - (ss_tot / ss_raw_tot)), 4)
+                r2_total_occupancy = round(max(0.0, 1.0 - (ss_res / ss_raw_tot)), 4)
+
     meat = np.zeros((k_slopes, k_slopes), dtype=float)
     for g in unique_groups:
         mask = groups == g
@@ -506,6 +517,8 @@ def _run_controlled_panel_ols(
         "r2": round(float(r2_within), 4),
         "r2_within": round(float(r2_within), 4),
         "adj_r2": round(float(adj_r2_within), 4),
+        "r2_seasonal_baseline": r2_seasonal_baseline,
+        "r2_total_occupancy": r2_total_occupancy,
         "terms": terms,
     }
 

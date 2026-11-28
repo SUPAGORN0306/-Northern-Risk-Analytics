@@ -504,10 +504,18 @@ export function RiskOutlook({
         ? `ช่วงทำรายได้หลักคือเดือน${bestSeasonMonths}${stressSeasonMonths ? ` ส่วนช่วงที่ควรสำรองเงินสดรับมือคือ${stressSeasonMonths}` : ""}`
         : translateClusterGuidance(selectedItem.cluster_label, lang)
 
+      const mcDrop = selectedItem.mc_var95_drop_pct
+      const mcShortfall = selectedItem.mc_var95_shortfall_mthb
+      const mcLine =
+        mcDrop != null
+          ? `จากการจำลองภาวะวิกฤต 3 เดือน (Monte Carlo) รายได้ภาคบริการในจังหวัดมีโอกาสหดตัวถึง -${mcDrop.toFixed(0)}% จากฐานฤดูกาล${mcShortfall != null ? ` (ราว ${mcShortfall.toLocaleString()} ล้านบาทต่อเดือนในกรณีรุนแรง 5% สูงสุด)` : ""} ใช้เป็นเกณฑ์จำลองเงินสำรองในหน้าวางแผนแก้หนี้`
+          : null
+
       return [
         { label: "สถานการณ์การท่องเที่ยว", text: `${occCompare}${yoyNote}` },
         { label: "ภาระหนี้และรายได้ของผู้ประกอบการ", text: finLine },
         { label: "ช่วงเวลาที่ควรวางแผนการเงิน", text: seasonLine },
+        ...(mcLine ? [{ label: "สัญญาณความเสี่ยงจากการจำลอง 3 เดือน", text: mcLine }] : []),
       ]
     }
 
@@ -541,10 +549,18 @@ export function RiskOutlook({
       ? `Peak demand in ${bestSeasonMonths}${stressSeasonMonths ? ` · Reserve liquidity before ${stressSeasonMonths}` : ""}.`
       : translateClusterGuidance(selectedItem.cluster_label, lang)
 
+    const mcDropEn = selectedItem.mc_var95_drop_pct
+    const mcShortfallEn = selectedItem.mc_var95_shortfall_mthb
+    const mcLineEn =
+      mcDropEn != null
+        ? `3-month Monte Carlo tail simulation indicates up to a -${mcDropEn.toFixed(0)}% gross service-revenue dip vs seasonal baseline${mcShortfallEn != null ? ` (~${mcShortfallEn.toLocaleString()}M THB/mo at VaR 95%)` : ""}, linked directly as the Stress Test preset in the debt planner.`
+        : null
+
     return [
       { label: "Service Demand", text: `${occCompareEn}${yoyNoteEn}` },
       { label: "SME Debt & Buffer", text: finLineEn },
       { label: "Cashflow Timing", text: seasonLineEn },
+      ...(mcLineEn ? [{ label: "3-Month Stress Benchmark", text: mcLineEn }] : []),
     ]
   }, [selectedItem, regionalBenchmarks, lang, bestSeasonMonths, stressSeasonMonths])
 
