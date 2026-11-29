@@ -262,6 +262,7 @@ export type StaffAuthResponse = {
 const ROLE_PERMISSIONS_FALLBACK: Record<string, StaffPermission[]> = {
   policy_analyst: ["view_overview", "export_brief", "run_modeling"],
   demo_policy_analyst: ["view_overview", "export_brief", "run_modeling"],
+  committee_reviewer: ["view_overview", "run_modeling", "view_health"],
   data_steward: ["view_health", "trigger_refresh", "publish_clusters", "view_overview", "run_modeling"],
   demo_data_steward: ["view_health", "trigger_refresh", "publish_clusters", "view_overview", "run_modeling"],
   admin: ["view_overview", "export_brief", "run_modeling", "publish_clusters", "view_health", "trigger_refresh"],
@@ -279,6 +280,11 @@ export function getStaffRoleLabel(role: string, lang: Lang): string {
   const normalized = (role || "").trim().toLowerCase()
   if (normalized === "data_steward" || normalized === "demo_data_steward") {
     return lang === "th" ? "ผู้ดูแลคุณภาพข้อมูล" : "Data Quality Steward"
+  }
+  if (normalized === "committee_reviewer") {
+    return lang === "th"
+      ? "ผู้เยี่ยมชมระบบ (อ่านอย่างเดียวและทดลองโมเดล)"
+      : "Committee Reviewer (Read-Only & Sandbox)"
   }
   if (normalized === "admin") {
     return lang === "th" ? "ผู้ดูแลระบบ (ทุกบทบาท)" : "Admin (Full Access)"

@@ -265,6 +265,7 @@ class ChatFeedbackPayload(BaseModel):
 STAFF_ROLE_PERMISSIONS: dict[str, tuple[str, ...]] = {
     "policy_analyst": ("view_overview", "export_brief", "run_modeling"),
     "demo_policy_analyst": ("view_overview", "export_brief", "run_modeling"),
+    "committee_reviewer": ("view_overview", "run_modeling", "view_health"),
     "data_steward": ("view_health", "trigger_refresh", "publish_clusters", "view_overview", "run_modeling"),
     "demo_data_steward": ("view_health", "trigger_refresh", "publish_clusters", "view_overview", "run_modeling"),
     "admin": (
@@ -382,6 +383,11 @@ def _configured_staff_accounts() -> list[tuple[str, str, str]]:
     admin_pass = os.getenv("STAFF_ADMIN_PASSWORD") or ""
     if admin_user and admin_pass:
         accounts.append((admin_user, admin_pass, "admin"))
+
+    reviewer_user = (os.getenv("STAFF_REVIEWER_USERNAME") or "").strip()
+    reviewer_pass = os.getenv("STAFF_REVIEWER_PASSWORD") or ""
+    if reviewer_user and reviewer_pass:
+        accounts.append((reviewer_user, reviewer_pass, "committee_reviewer"))
     return accounts
 
 

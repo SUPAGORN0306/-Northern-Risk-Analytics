@@ -552,6 +552,23 @@ def test_staff_rbac_login_and_permission_boundaries(monkeypatch: pytest.MonkeyPa
     for perm in ("view_overview", "export_brief", "run_modeling", "publish_clusters", "view_health", "trigger_refresh"):
         assert api_main.require_staff_permission(perm)(admin_claims)["role"] == "admin"
 
+    # Temporary committee reviewer can inspect overview, modeling sandbox, and health (read-only),
+    # but is strictly blocked from exporting policy briefs, publishing clusters, or triggering refreshes
+    monkeypatch.setenv("STAFF_REVIEWER_USERNAME", "reviewer_u")
+    monkeypatch.setenv("STAFF_REVIEWER_PASSWORD", "reviewer_pw_123")
+    reviewer_auth = api_main.staff_login(
+        dummy_request,
+        api_main.StaffLoginRequest(username="reviewer_u", password="reviewer_pw_123"),
+    )
+    assert reviewer_auth["role"] == "committee_reviewer"
+    reviewer_claims = api_main._verify_staff_token(reviewer_auth["access_token"])
+    for allowed in ("view_overview", "run_modeling", "view_health"):
+        assert api_main.require_staff_permission(allowed)(reviewer_claims)["role"] == "committee_reviewer"
+    for blocked in ("export_brief", "publish_clusters", "trigger_refresh"):
+        with pytest.raises(HTTPException) as rev_exc:
+            api_main.require_staff_permission(blocked)(reviewer_claims)
+        assert rev_exc.value.status_code == 403
+
 
 def test_eda_clustering_and_web_lab_share_canonical_features() -> None:
     """Verify EDA structural candidates, batch clustering, and interactive web lab stay aligned with feature_specs."""
